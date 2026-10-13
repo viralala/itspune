@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /logger
+
+Sitemap: https://itspune.in/sitemap.xml

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Device Logger | I T Solutions</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/logger.css">
+</head>
+<body class="app">
+<div class="boot" id="bootView"><div><span></span>Loading device logger…</div></div>
+
+<!-- ============ AUTH ============ -->
+<section class="auth" id="authView" hidden>
+  <div class="auth-card">
+    <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg>IT Solutions</a>
+    <h1>Device Logger</h1>
+    <p class="muted">Staff only. Sign in to log drop-offs and hand over repaired devices.</p>
+    <div class="seg" role="tablist">
+      <button class="on" data-auth="in" role="tab" aria-selected="true">Sign in</button>
+      <button data-auth="up" role="tab" aria-selected="false">Create account</button>
+    </div>
+    <form id="authForm" class="stack">
+      <div class="field"><label for="aEmail">Email</label><input id="aEmail" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="aPass">Password</label><input id="aPass" type="password" autocomplete="current-password" minlength="8" required></div>
+      <button class="btn btn-dark btn-lg" id="authBtn" type="submit">Sign in</button>
+      <button class="link-btn" type="button" id="forgotBtn">Forgot password?</button>
+      <p class="form-msg" id="authMsg" role="status"></p>
+    </form>
+    <p class="tiny">The first account created becomes the <b>owner</b>. The owner can then add staff emails from the Staff tab.</p>
+  </div>
+</section>
+
+<section class="auth" id="pendingView" hidden>
+  <div class="auth-card" style="text-align:center">
+    <div class="big-ic">⏳</div>
+    <h1 style="font-size:30px">Awaiting approval</h1>
+    <p class="muted">You're signed in as <b id="pendingEmail"></b>, but this account hasn't been added as staff yet. Ask the owner to add your email in the <b>Staff</b> tab, then refresh this page.</p>
+    <div class="row-btns" style="justify-content:center"><button class="btn btn-dark" onclick="location.reload()">Refresh</button><button class="btn btn-ghost" data-signout>Sign out</button></div>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="appView" hidden>
+  <header class="app-top">
+    <div class="app-top-in">
+      <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg><span>IT Solutions <small>Device Logger</small></span></a>
+      <nav class="tabs" role="tablist">
+        <button class="tab on" data-tab="new">＋ New drop-off</button>
+        <button class="tab" data-tab="list">Devices</button>
+        <button class="tab" data-tab="pickup">Pickup</button>
+        <button class="tab" data-tab="staff" id="staffTabBtn" hidden>Staff</button>
+      </nav>
+      <div class="who"><span id="whoEmail"></span><button class="btn btn-ghost btn-sm" data-signout>Sign out</button></div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- NEW DROP-OFF -->
+    <section class="panel on" id="tab-new">
+      <div class="panel-head">
+        <div><h2>New drop-off</h2><p class="muted">Take photos, fill in the details and hand the customer their lot number.</p></div>
+      </div>
+      <form id="newForm" class="grid-form" autocomplete="off">
+        <div class="card span-2">
+          <h3>Photos <span class="muted" style="font-size:13px">(front, back, any damage, serial label)</span></h3>
+          <div class="photo-grid" id="newPhotos">
+            <button type="button" class="photo-add" data-cam="new"><span>📷</span>Take photo</button>
+            <label class="photo-add"><span>⬆️</span>Upload<input type="file" accept="image/*" multiple hidden data-upload="new"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Customer</h3>
+          <div class="field"><label for="fName">Full name *</label><input id="fName" name="customer_name" required></div>
+          <div class="field"><label for="fPhone">Mobile number *</label><input id="fPhone" name="customer_phone" type="tel" inputmode="tel" placeholder="98XXXXXXXX" required></div>
+          <h3 style="margin-top:22px">Estimate</h3>
+          <div class="two">
+            <div class="field"><label for="fEst">Estimated cost (₹)</label><input id="fEst" name="estimated_cost" type="number" min="0" step="1" inputmode="numeric"></div>
+            <div class="field"><label for="fAdv">Advance paid (₹)</label><input id="fAdv" name="advance_paid" type="number" min="0" step="1" inputmode="numeric"></div>
+          </div>
+          <div class="field"><label for="fDate">Expected ready date</label><input id="fDate" name="expected_date" type="date"></div>
+        </div>
+
+        <div class="card">
+          <h3>Device</h3>
+          <div class="field"><label>Device type *</label>
+            <div class="chips" id="typeChips" data-single>
+              <button type="button" class="chip">Laptop</button><button type="button" class="chip">Desktop</button><button type="button" class="chip">Printer</button><button type="button" class="chip">Plotter</button><button type="button" class="chip">Scanner</button><button type="button" class="chip">Barcode Printer</button><button type="button" class="chip">Monitor</button><button type="button" class="chip">UPS</button><button type="button" class="chip">Other</button>
+            </div>
+          </div>
+          <div class="two">
+            <div class="field"><label for="fBrand">Brand</label><input id="fBrand" name="brand" list="brandList" placeholder="HP, Canon, Dell…"></div>
+            <div class="field"><label for="fModel">Model</label><input id="fModel" name="model"></div>
+          </div>
+          <div class="field"><label for="fSerial">Serial number</label><input id="fSerial" name="serial_number"></div>
+          <div class="field"><label>Accessories received</label>
+            <div class="chips" id="accChips">
+              <button type="button" class="chip">Charger</button><button type="button" class="chip">Power cable</button><button type="button" class="chip">USB cable</button><button type="button" class="chip">Bag</button><button type="button" class="chip">Battery</button><button type="button" class="chip">Cartridge/Toner</button><button type="button" class="chip">Mouse</button><button type="button" class="chip">Keyboard</button>
+            </div>
+            <input id="fAccOther" placeholder="Other accessories…" style="margin-top:8px">
+          </div>
+        </div>
+
+        <div class="card span-2">
+          <h3>Problem &amp; condition</h3>
+          <div class="two">
+            <div class="field"><label for="fIssue">Problem reported by customer *</label><textarea id="fIssue" name="issue" rows="3" required placeholder="e.g. Not powering on, paper jam, screen flickering…"></textarea></div>
+            <div class="field"><label for="fCond">Visible condition / notes</label><textarea id="fCond" name="condition_notes" rows="3" placeholder="Scratches, broken hinge, missing keys, liquid marks, password…"></textarea></div>
+          </div>
+          <div class="row-btns end">
+            <button type="reset" class="btn btn-ghost">Clear</button>
+            <button type="submit" class="btn btn-orange btn-lg" id="saveNew">Save &amp; generate lot number</button>
+          </div>
+        </div>
+      </form>
+      <datalist id="brandList"><option>HP</option><option>Canon</option><option>Epson</option><option>Brother</option><option>Dell</option><option>Lenovo</option><option>ASUS</option><option>Acer</option><option>Apple</option><option>MSI</option><option>Samsung</option><option>Kyocera</option><option>Ricoh</option><option>Zebra</option><option>TSC</option><option>Assembled</option></datalist>
+    </section>
+
+    <!-- DEVICES -->
+    <section class="panel" id="tab-list">
+      <div class="panel-head">
+        <div><h2>Devices</h2><p class="muted">Every logged device. Tap a row to update status, add photos or notify the customer.</p></div>
+        <button class="btn btn-ghost btn-sm" id="refreshList">↻ Refresh</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="filters">
+        <input id="q" type="search" placeholder="Search lot number, name or phone…">
+        <select id="statusFilter">
+          <option value="active">All active</option>
+          <option value="all">Everything</option>
+          <option value="received">Received</option>
+          <option value="diagnosing">Diagnosing</option>
+          <option value="awaiting_approval">Awaiting approval</option>
+          <option value="waiting_parts">Waiting for parts</option>
+          <option value="repairing">Repairing</option>
+          <option value="ready">Ready for pickup</option>
+          <option value="delivered">Delivered</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+      <div class="list" id="list"><p class="empty">Loading…</p></div>
+    </section>
+
+    <!-- PICKUP -->
+    <section class="panel" id="tab-pickup">
+      <div class="panel-head"><div><h2>Pickup</h2><p class="muted">Customer is here to collect? Enter or scan their lot number.</p></div></div>
+      <form id="pickupForm" class="pickup-bar">
+        <input id="pickupLot" placeholder="ITS-10241" autocapitalize="characters" required>
+        <button class="btn btn-dark btn-lg" type="submit">Find device</button>
+      </form>
+      <div id="pickupResult"></div>
+    </section>
+
+    <!-- STAFF -->
+    <section class="panel" id="tab-staff">
+      <div class="panel-head"><div><h2>Staff</h2><p class="muted">People listed here can sign in and use the logger. They must create an account with the same email.</p></div></div>
+      <form id="staffForm" class="pickup-bar">
+        <input id="staffEmail" type="email" placeholder="staff@email.com" required>
+        <input id="staffName" placeholder="Name (optional)">
+        <button class="btn btn-dark" type="submit">Add staff</button>
+      </form>
+      <div class="list" id="staffList"></div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ DETAIL DRAWER ============ -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div><small class="muted">Lot number</small><h2 id="dLot">—</h2></div>
+    <button class="icon-btn" data-close aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+</aside>
+
+<!-- ============ SLIP MODAL ============ -->
+<div class="modal" id="slipModal" aria-hidden="true">
+  <div class="modal-card slip-card">
+    <button class="icon-btn modal-x" data-close aria-label="Close">✕</button>
+    <p class="muted" style="text-align:center">Device logged ✓ Give this lot number to the customer</p>
+    <div class="slip-lot" id="sLot">ITS-00000</div>
+    <div class="slip-qr" id="sQr"></div>
+    <div class="slip-sum" id="sSum"></div>
+    <div class="row-btns center">
+      <button class="btn btn-dark" id="sPrint">🖨 Print slip</button>
+      <a class="btn btn-orange" id="sWa" target="_blank" rel="noopener">Send on WhatsApp</a>
+      <button class="btn btn-ghost" id="sCopy">Copy lot no.</button>
+    </div>
+    <button class="link-btn" data-close style="margin-top:14px">Start next drop-off →</button>
+  </div>
+</div>
+
+<!-- ============ CAMERA MODAL ============ -->
+<div class="modal" id="camModal" aria-hidden="true">
+  <div class="modal-card cam-card">
+    <button class="icon-btn modal-x" data-close aria-label="Close">✕</button>
+    <video id="camVideo" playsinline autoplay muted></video>
+    <p class="form-msg" id="camMsg"></p>
+    <div class="row-btns center">
+      <button class="btn btn-ghost" id="camFlip" type="button">⇄ Switch camera</button>
+      <button class="shutter" id="camShot" type="button" aria-label="Capture photo"></button>
+      <button class="btn btn-dark" data-close type="button">Done</button>
+    </div>
+    <div class="cam-strip" id="camStrip"></div>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<div class="toast" id="toast" role="status"></div>
+<div id="printArea"></div>
+<input type="file" accept="image/*" capture="environment" hidden id="nativeCam">
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/logger.js"></script>
+</body>
+</html>

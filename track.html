@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Track Your Device | I T Solutions Pune</title>
+  <meta name="description" content="Check the repair status of your printer, laptop or computer at I T Solutions, Pune using your lot number.">
+  <link rel="canonical" href="https://itspune.in/track">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<header class="nav" id="top">
+  <div class="container nav-inner">
+    <a href="index.html" class="logo" aria-label="I T Solutions home">
+      <svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg>
+      <span>IT Solutions</span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="index.html">Home</a>
+      <a href="index.html#about">About us</a>
+      <a href="index.html#services">Services</a>
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#reviews">Reviews</a>
+    </nav>
+    <div class="nav-actions">
+      <a href="track.html" class="btn btn-outline btn-sm">Track device</a>
+      <a href="tel:+919822331168" class="btn btn-dark btn-sm">Call now</a>
+      <button class="nav-toggle" aria-label="Open menu" aria-expanded="false"><span></span></button>
+    </div>
+  </div>
+  <div class="mobile-menu">
+    <a href="index.html">Home</a>
+    <a href="index.html#services">Services</a>
+    <a href="index.html#how">How it works</a>
+    <a href="index.html#reviews">Reviews</a>
+    <a href="tel:+919822331168" class="btn btn-dark">Call 098223 31168</a>
+  </div>
+</header>
+
+<main>
+  <section class="page-hero">
+    <div class="container">
+      <h1 class="reveal">Track Your Device</h1>
+      <p class="reveal" style="--d:.08s">Enter the lot number printed on your drop-off slip and the last 4 digits of your phone number.</p>
+    </div>
+  </section>
+
+  <section style="padding:10px 0 110px">
+    <div class="container">
+      <form class="track-card" id="trackForm" novalidate>
+        <div class="track-grid">
+          <div class="field">
+            <label for="lot">Lot number</label>
+            <input id="lot" name="lot" placeholder="ITS-10241" autocomplete="off" autocapitalize="characters" required>
+          </div>
+          <div class="field">
+            <label for="ph">Phone, last 4 digits</label>
+            <input id="ph" name="ph" placeholder="e.g. 1168" inputmode="numeric" maxlength="4" pattern="\d{4}" autocomplete="off" required>
+          </div>
+        </div>
+        <button class="btn btn-dark btn-lg" type="submit" id="trackBtn">Check status</button>
+        <p class="track-msg" id="trackMsg" role="status" aria-live="polite"></p>
+      </form>
+
+      <div class="result" id="result" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="foot-card">
+      <div class="foot-info" style="margin-top:0;padding-top:0;border-top:0">
+        <div><h4>Visit us</h4><p>6, Shivam Housing Society, 355,<br>Narpatgiri Chowk, Somwar Peth,<br>Pune, Maharashtra 411011</p></div>
+        <div><h4>Call or WhatsApp</h4><p><a href="tel:+919822331168">098223 31168</a><br><a href="https://wa.me/919822331168" target="_blank" rel="noopener">Chat on WhatsApp</a></p></div>
+        <div><h4>Opening hours</h4><p>Monday – Saturday<br>10:00 am – 7:00 pm<br>Sunday closed</p></div>
+      </div>
+      <div class="foot-legal">
+        <span>© <span data-year>2026</span> I T Solutions, Pune.</span>
+        <nav><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms &amp; Conditions</a></nav>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/main.js" defer></script>
+<script>
+(() => {
+  const cfg = window.ITS_CONFIG;
+  const form = document.getElementById("trackForm");
+  const lotI = document.getElementById("lot"), phI = document.getElementById("ph");
+  const msg = document.getElementById("trackMsg"), btn = document.getElementById("trackBtn");
+  const out = document.getElementById("result");
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("lot")) { lotI.value = params.get("lot").toUpperCase(); phI.focus(); }
+
+  const STEPS = [
+    { key: ["received"], label: "Device received", sub: "Logged with photos at our shop" },
+    { key: ["diagnosing", "awaiting_approval"], label: "Diagnosis", sub: "Finding the fault & preparing an estimate" },
+    { key: ["waiting_parts", "repairing"], label: "Repair in progress", sub: "Our technician is working on it" },
+    { key: ["ready"], label: "Ready for pickup", sub: "Bring your slip or lot number" },
+    { key: ["delivered"], label: "Collected", sub: "Handed back to you" }
+  ];
+  const LABEL = {
+    received: "Received", diagnosing: "Diagnosing", awaiting_approval: "Awaiting your approval",
+    waiting_parts: "Waiting for parts", repairing: "Repairing", ready: "Ready for pickup",
+    delivered: "Delivered", cancelled: "Cancelled"
+  };
+  const NOTE = {
+    received: "We've received your device and it's in the queue for diagnosis.",
+    diagnosing: "Our technician is diagnosing the fault. We'll call you with an estimate.",
+    awaiting_approval: "We've shared an estimate. Please call or WhatsApp us to approve the repair.",
+    waiting_parts: "We're waiting for a part to arrive. We'll update you as soon as it does.",
+    repairing: "Your device is being repaired.",
+    ready: "Good news! Your device is ready. Visit us Mon–Sat, 10 am – 7 pm with your slip.",
+    delivered: "This device has been collected. Thank you for choosing I T Solutions!",
+    cancelled: "This job was closed without repair. Please contact us if you have questions."
+  };
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = d => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+  const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>';
+
+  function render(d) {
+    const idx = STEPS.findIndex(s => s.key.includes(d.status));
+    const when = st => {
+      const h = (d.history || []).filter(x => st.key.includes(x.status));
+      return h.length ? fmt(h[h.length - 1].at) : "";
+    };
+    const device = [d.brand, d.model].filter(Boolean).join(" ") || "—";
+    const steps = d.status === "cancelled" ? "" : `<ol class="steps">${STEPS.map((s, i) => {
+      const cls = i < idx || d.status === "delivered" ? "done" : i === idx ? "current" : "";
+      const sub = i === idx && LABEL[d.status] !== s.label ? LABEL[d.status] : s.sub;
+      return `<li class="${cls}"><span class="node">${tick}</span><div><b>${s.label}</b><small>${esc(sub)}${when(s) ? " · " + when(s) : ""}</small></div></li>`;
+    }).join("")}</ol>`;
+    out.innerHTML = `
+      <div class="result-head">
+        <div><small>Hi ${esc(d.customer_first_name)}, here's your repair</small><h2>${esc(d.lot_number)}</h2></div>
+        <span class="badge s-${esc(d.status)}">${LABEL[d.status] || esc(d.status)}</span>
+      </div>
+      <div class="r-device">
+        <div><small>Device</small><b>${esc(d.device_type)}</b></div>
+        <div><small>Brand / model</small><b>${esc(device)}</b></div>
+        <div><small>${d.expected_date ? "Expected by" : "Received"}</small><b>${d.expected_date ? new Date(d.expected_date).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : fmt(d.received_at)}</b></div>
+      </div>
+      ${steps}
+      <div class="result-note">${NOTE[d.status] || ""} Questions? Call <a href="tel:+919822331168" style="text-decoration:underline">098223 31168</a>.</div>`;
+    out.classList.remove("show"); void out.offsetWidth; out.classList.add("show");
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    let lot = lotI.value.trim().toUpperCase().replace(/\s+/g, "");
+    if (/^\d+$/.test(lot)) lot = "ITS-" + lot;
+    lotI.value = lot;
+    const ph = phI.value.replace(/\D/g, "");
+    msg.className = "track-msg";
+    if (!lot) { msg.textContent = "Please enter your lot number."; msg.classList.add("err"); return; }
+    if (ph.length !== 4) { msg.textContent = "Please enter the last 4 digits of your phone number."; msg.classList.add("err"); return; }
+    btn.disabled = true; btn.textContent = "Checking…"; msg.textContent = "";
+    try {
+      const res = await fetch(cfg.supabaseUrl + "/rest/v1/rpc/track_device", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: cfg.supabaseKey, Authorization: "Bearer " + cfg.supabaseKey },
+        body: JSON.stringify({ p_lot: lot, p_phone_last4: ph })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!data) {
+        out.classList.remove("show");
+        msg.textContent = "We couldn't find a device with those details. Please check your slip, or call us on 098223 31168.";
+        msg.classList.add("err");
+      } else {
+        render(data);
+        history.replaceState(null, "", "?lot=" + encodeURIComponent(lot));
+      }
+    } catch (err) {
+      msg.textContent = "Something went wrong while checking. Please try again in a moment.";
+      msg.classList.add("err");
+    } finally {
+      btn.disabled = false; btn.textContent = "Check status";
+    }
+  });
+})();
+</script>
+</body>
+</html>
