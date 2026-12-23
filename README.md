@@ -26,7 +26,7 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 ## Device logger: how it works
 1. Open `/logger`, choose **Create account**. The **first** account becomes the owner.
 2. Owner adds other staff emails in the **Staff** tab; they then create accounts with those emails.
-3. **New drop-off**: take photos → fill details → *Save & generate lot number* (ITS-10001, ITS-10002, …) → print slip / send on WhatsApp.
+3. **New drop-off**: take photos → fill details → optionally attach a receipt → *Save & send on WhatsApp* (lot numbers ITS-10001, ITS-10002, …). WhatsApp opens with the message typed; tap Send. Receipts can also be added later from **Devices**, and the customer link works for one year.
 4. **Devices**: update status (Received → Diagnosing → Repairing → Ready → Delivered). Marking *Ready* offers a WhatsApp message to the customer.
 5. **Pickup**: enter lot number, compare with drop-off photos, collect balance, *Hand over & mark delivered*.
 6. Customers check status at `/track` with lot number + last 4 digits of their phone.

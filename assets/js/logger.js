@@ -59,7 +59,7 @@
     return d;
   };
   const deviceName = r => [r.brand, r.model].filter(Boolean).join(" ") || r.device_type;
-  const waLink = (r, kind) => {
+  const waLink = (r, kind, receiptUrl) => {
     const first = (r.customer_name || "").split(" ")[0];
     const dev = `${r.device_type}${r.brand || r.model ? " (" + deviceName(r) + ")" : ""}`;
     const due = Number(r.final_cost ?? r.estimated_cost ?? 0) - Number(r.advance_paid || 0);
@@ -76,6 +76,11 @@
         (Number(r.advance_paid) ? `\nAdvance paid: ₹${Number(r.advance_paid).toLocaleString("en-IN")}` : "") +
         (r.expected_date ? `\nExpected by: ${fmtDay(r.expected_date)}` : "") +
         `\n\nTrack your repair: ${trackUrl(r.lot_number)}\n(use the last 4 digits of this phone number)\n\nPlease keep this lot number to collect your device.\nShop hours: ${BIZ.hours}\nPh: ${BIZ.phoneDisplay}`;
+    }
+    if (kind === "receipt") {
+      text = `Hello ${first}, thank you for choosing ${BIZ.name}.\n\nLot number: ${r.lot_number}\nYour receipt: ${receiptUrl}\nPh: ${BIZ.phoneDisplay}`;
+    } else if (receiptUrl) {
+      text += `\n\nYour receipt: ${receiptUrl}`;
     }
     return `https://wa.me/${waNumber(r.customer_phone)}?text=${encodeURIComponent(text)}`;
   };
@@ -119,6 +124,40 @@
       paths.push(path);
     }
     return paths;
+  };
+
+  /* ---------------- receipts ---------------- */
+  // Stored next to the device photos in the private bucket. Customers get a long signed link.
+  const receiptProblem = f => !(f.type === "application/pdf" || f.type.startsWith("image/")) ? "Receipt must be a PDF or a photo"
+    : f.size > 10 * 1024 * 1024 ? "Receipt must be under 10 MB" : "";
+  const uploadReceipt = async (logId, file) => {
+    const pdf = file.type === "application/pdf";
+    const body = pdf ? file : await compress(file, 2000, 0.85);
+    const path = `${logId}/receipt-${Date.now()}.${pdf ? "pdf" : "jpg"}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, body, { contentType: pdf ? "application/pdf" : "image/jpeg", upsert: false });
+    if (error) throw error;
+    return path;
+  };
+  const receiptPaths = async logId => {
+    const { data, error } = await sb.storage.from(BUCKET).list(logId, { search: "receipt-" });
+    if (error) throw error;
+    return (data || []).map(f => `${logId}/${f.name}`).sort();
+  };
+  const receiptLink = async path => {
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 60 * 60 * 24 * 365);
+    if (error) throw error;
+    return data.signedUrl;
+  };
+
+  // Browsers only allow a new tab straight after a tap, so open it first and fill it after saving.
+  const holdTab = () => {
+    const w = window.open("", "_blank");
+    if (w) { w.opener = null; w.document.title = "Opening WhatsApp…"; w.document.body.textContent = "Saving, WhatsApp will open in a moment…"; }
+    return w;
+  };
+  const sendTab = (w, url) => {
+    if (w && !w.closed) w.location.replace(url);
+    else toast("Saved. Tap “Send on WhatsApp” to open the chat.");
   };
 
   /* ---------------- camera ---------------- */
@@ -302,6 +341,9 @@
     if (!type) return toast("Select the device type", true);
     if (phone.replace(/\D/g, "").length < 10) return toast("Enter a valid 10-digit mobile number", true);
     if (!newPhotos.length && !confirm("No photos added. Photos protect you and the customer. Save without photos?")) return;
+    const receipt = $("#fReceipt").files[0];
+    if (receipt && receiptProblem(receipt)) return toast(receiptProblem(receipt), true);
+    const wa = holdTab();
     const acc = [...$$("#accChips .chip.on")].map(c => c.textContent);
     if ($("#fAccOther").value.trim()) acc.push($("#fAccOther").value.trim());
     const num = v => v === "" ? null : Number(v);
@@ -324,15 +366,25 @@
     const btn = $("#saveNew"); btn.disabled = true; btn.textContent = newPhotos.length ? "Uploading photos…" : "Saving…";
     try {
       row.photos = await uploadPhotos(id, newPhotos.map(p => p.blob));
+      let receiptPath = null;
+      if (receipt) { btn.textContent = "Uploading receipt…"; receiptPath = await uploadReceipt(id, receipt); }
       btn.textContent = "Saving…";
       const { data, error } = await sb.from("device_logs").insert(row).select().single();
       if (error) throw error;
       f.reset();
-      showSlip(data);
+      let url = null;
+      if (receiptPath) {
+        try { url = await receiptLink(receiptPath); }
+        catch { toast("Saved, but the receipt link failed. Open the device in Devices to send it.", true); }
+      }
+      showSlip(data, url);
+      if (receiptPath && !url) wa?.close();
+      else sendTab(wa, waLink(data, "received", url));
     } catch (err) {
+      wa?.close();
       toast("Could not save: " + (err.message || err), true);
     } finally {
-      btn.disabled = false; btn.textContent = "Save & generate lot number";
+      btn.disabled = false; btn.textContent = "Save & send on WhatsApp";
     }
   });
 
@@ -372,12 +424,12 @@
     setTimeout(() => window.print(), 60);
   };
   let slipRow = null;
-  const showSlip = r => {
+  const showSlip = (r, receiptUrl) => {
     slipRow = r;
     $("#sLot").textContent = r.lot_number;
     $("#sQr").innerHTML = qrSvg(trackUrl(r.lot_number));
     $("#sSum").innerHTML = `<b style="font-weight:500">${esc(r.customer_name)}</b> · ${esc(r.customer_phone)}<br>${esc(r.device_type)}${r.brand || r.model ? " · " + esc(deviceName(r)) : ""}<br><span class="muted" style="font-size:13px">${esc(r.issue)}</span>`;
-    $("#sWa").href = waLink(r, "received");
+    $("#sWa").href = waLink(r, "received", receiptUrl);
     openModal($("#slipModal"));
   };
   $("#sPrint").addEventListener("click", () => slipRow && printSlip(slipRow));
@@ -487,6 +539,14 @@
 
       ${r.status !== "delivered" && r.status !== "cancelled" ? `<div class="due"><span>Balance due on pickup</span><b>${money(Math.max(0, due))}</b></div>` : ""}
 
+      <div><p class="section-label">Receipt</p>
+        <input id="dReceipt" type="file" accept="application/pdf,image/*">
+        <div class="row-btns" style="margin-top:8px">
+          <button type="button" class="btn btn-orange btn-sm" id="dReceiptSave">Save &amp; send on WhatsApp</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="dReceiptAgain" hidden>Send saved receipt again</button>
+        </div>
+      </div>
+
       <div><p class="section-label">Actions</p>
         <div class="row-btns" style="margin-top:0">
           <button class="btn btn-ghost btn-sm" id="dPrint">🖨 Reprint slip</button>
@@ -497,6 +557,33 @@
       </div>
 
       <div><p class="section-label">History</p><ul class="timeline" id="dHistory"><li><small>Loading…</small></li></ul></div>`;
+
+    // receipt
+    $("#dReceiptSave").addEventListener("click", async e => {
+      const file = $("#dReceipt").files[0], btn = e.currentTarget;
+      if (!file) return toast("Choose the receipt file first", true);
+      if (receiptProblem(file)) return toast(receiptProblem(file), true);
+      const wa = holdTab();
+      btn.disabled = true;
+      try {
+        const url = await receiptLink(await uploadReceipt(r.id, file));
+        $("#dReceipt").value = "";
+        $("#dReceiptAgain").hidden = false;
+        toast("Receipt saved");
+        sendTab(wa, waLink(r, "receipt", url));
+      } catch (err) {
+        wa?.close(); toast("Could not save receipt: " + (err.message || err), true);
+      } finally { btn.disabled = false; }
+    });
+    $("#dReceiptAgain").addEventListener("click", async () => {
+      const wa = holdTab();
+      try {
+        const last = (await receiptPaths(r.id)).pop();
+        sendTab(wa, waLink(r, "receipt", await receiptLink(last)));
+      } catch (err) { wa?.close(); toast("Could not open receipt: " + (err.message || err), true); }
+    });
+    const againBtn = $("#dReceiptAgain");
+    receiptPaths(r.id).then(p => { againBtn.hidden = !p.length; }).catch(() => {});
 
     // photos
     const grid = $("#dPhotos");
@@ -526,7 +613,8 @@
     $("#dDeliver")?.addEventListener("click", () => deliver(r));
     $("#dDelete")?.addEventListener("click", async () => {
       if (!confirm(`Permanently delete ${r.lot_number} and its photos? This cannot be undone.`)) return;
-      if (r.photos?.length) await sb.storage.from(BUCKET).remove(r.photos);
+      const files = [...(r.photos || []), ...await receiptPaths(r.id).catch(() => [])];
+      if (files.length) await sb.storage.from(BUCKET).remove(files);
       const { error } = await sb.from("device_logs").delete().eq("id", r.id);
       if (error) return toast(error.message, true);
       toast("Deleted " + r.lot_number); closeDrawer(); loadList();

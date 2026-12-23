@@ -114,9 +114,10 @@
             <div class="field"><label for="fIssue">Problem reported by customer *</label><textarea id="fIssue" name="issue" rows="3" required placeholder="e.g. Not powering on, paper jam, screen flickering…"></textarea></div>
             <div class="field"><label for="fCond">Visible condition / notes</label><textarea id="fCond" name="condition_notes" rows="3" placeholder="Scratches, broken hinge, missing keys, liquid marks, password…"></textarea></div>
           </div>
+          <div class="field"><label for="fReceipt">Receipt (optional, PDF or photo)</label><input id="fReceipt" type="file" accept="application/pdf,image/*"></div>
           <div class="row-btns end">
             <button type="reset" class="btn btn-ghost">Clear</button>
-            <button type="submit" class="btn btn-orange btn-lg" id="saveNew">Save &amp; generate lot number</button>
+            <button type="submit" class="btn btn-orange btn-lg" id="saveNew">Save &amp; send on WhatsApp</button>
           </div>
         </div>
       </form>
@@ -221,6 +222,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="assets/js/config.js"></script>
-<script src="assets/js/logger.js"></script>
+<script src="assets/js/logger.js?v=2"></script>
 </body>
 </html>
