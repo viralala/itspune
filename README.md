@@ -23,16 +23,17 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 ## Device logger: how it works
 `/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). Staff sign in with the shop login (Supabase dashboard → Authentication → Users).
 
-Everything is on one page, top to bottom:
+Four tabs, with large text and buttons for easy reading:
 
-1. **New Inward Entry**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
-2. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
+1. **New**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
+2. **Status**: the status log. One card per machine with its current status, the date of each change, and buttons to change it.
 3. **Entries**: search, filter by status, resend, edit, delete.
+4. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
 
 WhatsApp opens the customer's chat with the receipt typed: the app (`whatsapp://`) on phones, WhatsApp Web on computers.
 
 ### Data (Supabase)
-- `entries`: one row per job; `job_no` is assigned by the database. `machines` is a JSON list.
+- `entries`: one row per job; `job_no` is assigned by the database. `machines` is a JSON list; each machine keeps its status history in `log` (`[{status, at}]`).
 - `contacts`: imported contacts, one per mobile number.
 - `staff`: emails allowed to use the logger. The first confirmed account to sign in becomes the owner; add others here.
 - Row Level Security lets only `staff` read or write. `track_device(lot, phone_last4)` is the only public function.
