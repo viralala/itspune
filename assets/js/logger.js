@@ -79,14 +79,14 @@
   }
 
   /* ---------- Status history ----------
-     Each machine keeps log: [{ status, at }], oldest first. Entries saved before this existed have none, so
+     Each machine keeps log: [{ status, at, delivery }], oldest first; delivery is the id of the signed receipt. Entries saved before this existed have none, so
      their history starts at the entry date; a later status is listed without a date (at: null). */
   function history(e, m) {
     if (m.log && m.log.length) return m.log;
     const log = [{ status: "Received", at: e.created_at }];
     return m.status === "Received" ? log : [...log, { status: m.status, at: null }];
   }
-  const withStatus = (m, log, status) => ({ ...m, status, log: log.length && log[log.length - 1].status === status ? log : [...log, { status, at: new Date().toISOString() }] });
+  const withStatus = (m, log, status, extra) => ({ ...m, status, log: log.length && log[log.length - 1].status === status ? log : [...log, { status, at: new Date().toISOString(), ...extra }] });
 
   /* ---------- UI helpers ---------- */
   function showTab(name) {
@@ -139,12 +139,12 @@
      So go straight to the chat: the WhatsApp app on phones, WhatsApp Web on computers.
      Browsers only allow this around a click: see holdTab(). */
   const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const waQuery = e => "send?phone=" + normalizeNumber(e.mobile) + "&text=" + encodeURIComponent(receiptText(e));
+  const waQuery = (e, text = receiptText(e)) => "send?phone=" + normalizeNumber(e.mobile) + "&text=" + encodeURIComponent(text);
   const waFallbackUrl = e => "https://api.whatsapp.com/" + waQuery(e);
-  function openWhatsApp(e, tab) {
-    if (!normalizeNumber(e.mobile)) { toast("Invalid mobile number."); return; }
-    if (isPhone) { window.location.href = "whatsapp://" + waQuery(e); return; }
-    const url = "https://web.whatsapp.com/" + waQuery(e);
+  function openWhatsApp(e, tab, text) {
+    if (!normalizeNumber(e.mobile)) { if (tab) tab.close(); toast("Invalid mobile number."); return; }
+    if (isPhone) { window.location.href = "whatsapp://" + waQuery(e, text); return; }
+    const url = "https://web.whatsapp.com/" + waQuery(e, text);
     if (tab && !tab.closed) { tab.location.href = url; return; }
     if (!window.open(url, "_blank")) window.location.href = url; // pop-up blocked
   }
@@ -191,18 +191,20 @@
       <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
       <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
       <label>Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
-      <label>Problem in machine *<textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
+      <div class="legend">Problem in machine * <span class="small">(tap to select)</span></div>
+      <div class="mProblem" role="group" aria-label="Problem in machine"></div>
       <label>Other details on the sticker<textarea class="mDetails" rows="3" placeholder="Filled from the photo">${esc(m.details)}</textarea></label>
       <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
-      <div class="accChips"></div>
+      <div class="accChips mAcc"></div>
       <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
-      <label>Status<select class="mStatus">${options(STATUSES, m.status)}</select></label>
+      <label>Status<select class="mStatus">${options(STATUSES.filter(s => s !== "Delivered" || m.status === s), m.status)}</select></label>
+      <p class="small">To mark as Delivered, use the Status tab. It takes the receiver's signature.</p>
       <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
   }
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
   function setAcc(box, acc) {
     box.dataset.acc = JSON.stringify(acc);
-    box.querySelector(".accChips").innerHTML = [...new Set([...ACCESSORIES, ...acc])].map(a => `<button type="button" class="chip" data-m="acc" data-v="${esc(a)}" aria-pressed="${acc.includes(a)}">${esc(a)}</button>`).join("");
+    box.querySelector(".mAcc").innerHTML = [...new Set([...ACCESSORIES, ...acc])].map(a => `<button type="button" class="chip" data-m="acc" data-v="${esc(a)}" aria-pressed="${acc.includes(a)}">${esc(a)}</button>`).join("");
   }
   function addAcc(box, value) { const acc = getAcc(box); if (value && !acc.includes(value)) acc.push(value); setAcc(box, acc); }
   const machineBoxes = () => [...document.querySelectorAll(".machine")];
@@ -213,6 +215,7 @@
     box.className = "machine";
     box.innerHTML = machineHTML(m);
     box.dataset.log = JSON.stringify(m.log || []);
+    box.problem = window.ITSProblems.mount(box.querySelector(".mProblem"), { type: m.type, value: m.problem });
     $("machines").appendChild(box);
     setAcc(box, m.accessories || []);
     renumber();
@@ -220,7 +223,7 @@
   }
   function readMachine(box) {
     const val = c => box.querySelector(c).value.trim();
-    return { type: val(".mType"), make: val(".mMake"), model: val(".mModel"), serial: val(".mSerial"), problem: val(".mProblem"), details: val(".mDetails"), accessories: getAcc(box), status: val(".mStatus"), log: JSON.parse(box.dataset.log) };
+    return { type: val(".mType"), make: val(".mMake"), model: val(".mModel"), serial: val(".mSerial"), problem: box.problem.value(), details: val(".mDetails"), accessories: getAcc(box), status: val(".mStatus"), log: JSON.parse(box.dataset.log) };
   }
 
   $("machines").addEventListener("click", ev => {
@@ -244,6 +247,7 @@
     }
   });
   $("machines").addEventListener("change", ev => {
+    if (ev.target.matches(".mType")) ev.target.closest(".machine").problem.setType(ev.target.value);
     if (!ev.target.matches(".mCamera, .mGallery") || !ev.target.files[0]) return;
     const file = ev.target.files[0]; ev.target.value = ""; // lets the same photo be picked again
     readPhoto(ev.target.closest(".machine"), file);
@@ -263,6 +267,7 @@
         if (found[key]) box.querySelector(sel).value = found[key];
         return found[key];
       }).map(([key, , label]) => label + ": " + found[key]);
+      box.problem.setType(box.querySelector(".mType").value);
       if (found.details) box.querySelector(".mDetails").value = found.details;
       msg.className = "msg " + (filled.length ? "ok" : "err");
       msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + (found.serial ? "" : ". Serial no. not found") + ". Please check every letter and number with the photo."
@@ -286,7 +291,7 @@
     if (!normalizeNumber(mobile)) { formError("Invalid mobile number. Please enter a 10-digit number."); $("custMobile").focus(); return; }
     const machines = machineBoxes().map(readMachine).map(m => withStatus(m, m.log, m.status));
     const missing = machines.findIndex(m => !m.problem);
-    if (missing >= 0) { formError(`Please enter problem for Machine ${missing + 1}.`); machineBoxes()[missing].querySelector(".mProblem").focus(); return; }
+    if (missing >= 0) { formError(`Please enter problem for Machine ${missing + 1}.`); machineBoxes()[missing].problem.focus(); return; }
 
     const details = { name, mobile, address: $("custAddress").value.trim(), email: $("custEmail").value.trim(), machines };
     const tab = sendWhatsApp ? holdTab() : null;
@@ -379,28 +384,215 @@
         <h2>${esc(machineName(m))}</h2>
         <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
         <p>Problem: ${esc(m.problem)}</p>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}</b><span>${shortDate(h.at)}</span></li>`).join("")}</ol>
+        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}</b><span>${shortDate(h.at)}</span>${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
         <div class="legend">Change status</div>
         <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
+        <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
       </article>`).join("") || '<p class="small">No machines found.</p>';
   }
-  async function setStatus(id, i, status) {
+  // e is the entry as staff saw it: if another device changed it since, nothing is saved.
+  async function saveStatus(e, indexes, status, extra) {
+    const machines = e.machines.map((x, n) => indexes.includes(n) ? withStatus(x, history(e, x), status, extra) : x);
+    const rows = check(await sb.from("entries").update({ machines }).eq("id", e.id).eq("updated_at", e.updated_at).select());
+    if (!rows.length) { await refresh(); throw new Error("This entry was changed on another device. Close this, check it and try again."); }
+    const saved = fromRow(rows[0]);
+    entryList = entryList.map(x => x.id === e.id ? saved : x);
+    if ($("afterSave").querySelector(`[data-entry="${e.id}"]`)) resetForm(); // that receipt shows the old status
+    renderLists();
+    return saved;
+  }
+
+  /* ---------- Status messages and hand-over (shown in the pop-up sheet) ---------- */
+  const sheet = $("sheet");
+  let beforeClose = null; // returns false to keep the sheet open
+  const sheetBtn = name => sheet.querySelector(`[data-s-act="${name}"]`);
+  function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+  function sheetMsg(text) { showMsg("sheetMsg", text, false); $("sheetMsg").scrollIntoView({ block: "nearest" }); }
+  function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
+  const machineLines = ms => ms.map(m => (ms.length > 1 ? "- " : "Machine: ") + machineName(m)).join("\n");
+  function statusText(e, ms, status) {
+    const many = ms.length > 1, it = many ? "machines" : "machine";
+    const say = {
+      "Received": `We have received your ${it} for service. We will message you when the work starts.`,
+      "In Progress": `Work on your ${it} is in progress. We will message you when it is ready.`,
+      "Ready": `Good news! Your ${it} ${many ? "are" : "is"} ready. Please collect ${many ? "them" : "it"} from our shop.`,
+      "Delivered": `Your ${it} ${many ? "have" : "has"} been delivered. Thank you for choosing I T Solutions!`
+    }[status];
+    const end = status === "Ready" ? "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011\nMon-Sat 10 AM-7 PM | 9822331168"
+      : (status === "Delivered" ? "" : "Check status online: https://itspune.in/track\n") + "I T Solutions, Pune | 9822331168";
+    return `Hello ${e.name},\n\n${say}\n\nJob No: ${e.jobNo}\n${machineLines(ms)}\nStatus: *${status}*\n\n${end}`;
+  }
+
+  function setStatus(id, i, status) {
     const e = findEntry(id), m = e && e.machines[i];
     if (!m || saving || m.status === status) return;
     if (editingId === id) { toast("You are editing " + e.jobNo + ". Save or cancel that first."); return; }
-    if (!confirm(`${e.jobNo} · ${machineName(m)}\n${e.name}\n\nChange status to "${status}"?`)) return;
-    saving = true;
-    try {
-      const machines = e.machines.map((x, n) => n === i ? withStatus(x, history(e, x), status) : x);
-      const rows = check(await sb.from("entries").update({ machines }).eq("id", id).eq("updated_at", e.updated_at).select());
-      if (!rows.length) { await refresh(); throw new Error("This entry was changed on another device. Please check it and try again."); }
-      entryList = entryList.map(x => x.id === id ? fromRow(rows[0]) : x);
-      if ($("afterSave").querySelector(`[data-entry="${id}"]`)) resetForm(); // that receipt shows the old status
-      renderLists();
-      toast(`✓ ${e.jobNo}: ${status}`);
-    } catch (err) { toast("Status not changed: " + err.message); }
-    finally { saving = false; }
+    if (status === "Delivered") deliverySheet(e, i); else messageSheet(e, i, status);
   }
+  function messageSheet(e, i, status) {
+    const m = e.machines[i], change = status !== m.status;
+    openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>${change ? "Change to" : "Status:"} ${esc(status)}</h2>
+      <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}</p>
+      <label>Message to customer<textarea id="sheetText" rows="9">${esc(statusText(e, [m], status))}</textarea></label>
+      <div id="sheetMsg" class="msg" role="alert"></div>
+      <button type="button" class="wa" data-s-act="send">${change ? "Save &amp; Send on WhatsApp" : "Send on WhatsApp"}</button>
+      ${change ? '<button type="button" class="primary" data-s-act="save">Save Only</button>' : ""}
+      <button type="button" class="ghost" data-s-act="close">${change ? "Cancel" : "Close"}</button>`);
+    const go = async send => {
+      if (saving) return;
+      const text = $("sheetText").value, tab = send && change ? holdTab() : null;
+      if (change) {
+        sheetBusy(true);
+        try { await saveStatus(e, [i], status); }
+        catch (err) { if (tab) tab.close(); sheetBusy(false); sheetMsg("Status not changed: " + err.message); return; }
+        sheetBusy(false);
+      }
+      sheet.close();
+      if (change) toast(`✓ ${e.jobNo}: ${status}`);
+      if (send) openWhatsApp(e, tab, text);
+    };
+    sheetBtn("send").onclick = () => go(true);
+    if (change) sheetBtn("save").onclick = () => go(false);
+    beforeClose = null;
+  }
+
+  function deliverySheet(e, i) {
+    const open = e.machines.map((m, n) => ({ m, n })).filter(x => x.m.status !== "Delivered");
+    openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>Deliver ${esc(e.jobNo)}</h2>
+      <p><b>${esc(e.name)}</b>${open.length > 1 ? "" : "<br>" + esc(machineName(e.machines[i]))}</p>
+      ${open.length > 1 ? `<div class="legend">Machines being handed over</div>${open.map(x => `<label class="tick"><input type="checkbox" value="${x.n}"${x.n === i ? " checked" : ""}>${esc(machineName(x.m))}${x.m.serial ? " (" + esc(x.m.serial) + ")" : ""}</label>`).join("")}` : ""}
+      <h3><span class="step">1</span>Photo <span class="small">(optional)</span></h3>
+      <div class="row pair"><button type="button" class="outline" data-s-act="camera">Take Photo</button><button type="button" class="outline" data-s-act="gallery">Choose Photo</button></div>
+      <input type="file" id="dCamera" accept="image/*" capture="environment" hidden><input type="file" id="dGallery" accept="image/*" hidden>
+      <div id="dPhoto" class="mPhoto"></div>
+      <h3><span class="step">2</span>Receiver</h3>
+      <label>Name of person receiving *<input id="dName" autocomplete="off" value="${esc(e.name)}"></label>
+      <div class="legend">Signature * <span class="small">(sign with a finger)</span></div>
+      <canvas id="dSign" class="sign" role="img" aria-label="Signature box. Sign here with a finger."></canvas>
+      <button type="button" class="ghost smallbtn" data-s-act="clear">Clear Signature</button>
+      <div id="sheetMsg" class="msg" role="alert"></div>
+      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
+      <button type="button" class="primary" data-s-act="save">Save Only</button>
+      <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
+    const pad = window.ITSDelivery.signaturePad($("dSign"));
+    let photo = Promise.resolve(""), hasPhoto = false;
+    beforeClose = () => (pad.isEmpty() && !hasPhoto) || confirm("Close without saving? The photo and signature will be lost.");
+    sheetBtn("clear").onclick = () => pad.clear();
+    sheetBtn("camera").onclick = () => $("dCamera").click();
+    sheetBtn("gallery").onclick = () => $("dGallery").click();
+    $("dCamera").onchange = $("dGallery").onchange = async ev => {
+      const file = ev.target.files[0]; ev.target.value = "";
+      if (!file) return;
+      const box = $("dPhoto"), mine = photo = window.ITSDelivery.compressPhoto(file);
+      box.innerHTML = '<div class="msg info">Preparing the photo…</div>';
+      try {
+        const url = await mine;
+        if (mine !== photo) return; // another photo was chosen meanwhile
+        hasPhoto = true;
+        box.innerHTML = `<img src="${url}" alt="Photo for the receipt"><button type="button" class="ghost smallbtn">Remove Photo</button>`;
+        box.querySelector("button").onclick = () => { photo = Promise.resolve(""); hasPhoto = false; box.innerHTML = ""; };
+      } catch (err) {
+        if (mine !== photo) return;
+        photo = Promise.resolve(""); hasPhoto = false;
+        box.innerHTML = `<div class="msg err">${esc(err.message)}</div>`;
+      }
+    };
+    const go = async send => {
+      if (saving) return;
+      const indexes = open.length > 1 ? [...sheet.querySelectorAll(".tick input:checked")].map(b => Number(b.value)) : [i];
+      const receiver = $("dName").value.trim();
+      if (!indexes.length) { sheetMsg("Please tick at least one machine."); return; }
+      if (!receiver) { sheetMsg("Please enter the receiver's name."); $("dName").focus(); return; }
+      if (pad.isEmpty()) { sheetMsg("Please take the receiver's signature."); return; }
+      sheetBusy(true); clearMsg("sheetMsg");
+      let tab = null, row, made, stored = false;
+      try {
+        row = {
+          id: crypto.randomUUID(), entry_id: e.id, receiver, signature: pad.toDataURL(), photo: await photo, signed_at: new Date().toISOString(),
+          receipt: { jobNo: e.jobNo, customer: e.name, mobile: e.mobile, machines: indexes.map(n => e.machines[n]).map(({ type, make, model, serial, problem, accessories }) => ({ type, make, model, serial, problem, accessories })) }
+        };
+        made = await receiptFile(row);
+        if (send && !canShare(made)) { await copyImage(made); tab = holdTab(); } // copying only works before the new tab takes over
+        check(await sb.from("deliveries").insert(row)); stored = true;
+        await saveStatus(e, indexes, "Delivered", { delivery: row.id });
+      } catch (err) {
+        if (tab) tab.close();
+        if (stored) await sb.from("deliveries").delete().eq("id", row.id); // the job was not marked delivered, so drop its receipt
+        sheetBusy(false); sheetMsg("Not saved: " + err.message); return;
+      }
+      sheetBusy(false);
+      signedSheet(e, row, made, true);
+      if (send) sendSigned(e, row, made, tab, true);
+    };
+    sheetBtn("send").onclick = () => go(true);
+    sheetBtn("save").onclick = () => go(false);
+  }
+
+  /* ---------- Signed receipt ----------
+     WhatsApp links can carry text only. So phones share the receipt picture through the share menu, and on
+     computers the picture is copied, ready to paste into the customer's chat. */
+  async function receiptFile(row) {
+    const blob = await window.ITSDelivery.renderReceipt({ ...row.receipt, receiver: row.receiver, signedAt: row.signed_at, signature: row.signature, photo: row.photo });
+    return new File([blob], `Receipt-${row.receipt.jobNo}.jpg`, { type: "image/jpeg" });
+  }
+  const canShare = file => isPhone && !!navigator.canShare && navigator.canShare({ files: [file] });
+  function downloadFile(file) {
+    const a = document.createElement("a"), url = URL.createObjectURL(file);
+    a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  let copied = false;
+  async function copyImage(file) {
+    copied = false;
+    try {
+      const png = createImageBitmap(file).then(img => {
+        const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+        c.getContext("2d").drawImage(img, 0, 0);
+        return new Promise(ok => c.toBlob(ok, "image/png"));
+      });
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      copied = true;
+    } catch { downloadFile(file); }
+  }
+  async function sendSigned(e, row, file, tab, ready) {
+    const text = statusText(e, row.receipt.machines, "Delivered");
+    if (canShare(file)) {
+      try { await navigator.share({ files: [file], text }); }
+      catch (err) { if (err.name !== "AbortError") showMsg("sheetMsg", "Tap the green button to send the signed receipt.", false); }
+      return;
+    }
+    if (!ready) await copyImage(file);
+    showMsg("sheetMsg", copied ? "Receipt picture copied. In the WhatsApp chat, paste it (Ctrl + V) and press Send." : "Receipt picture downloaded. In the WhatsApp chat, attach it and press Send.", true);
+    openWhatsApp(e, tab, text);
+  }
+  function signedSheet(e, row, file, fresh) {
+    const url = URL.createObjectURL(file);
+    beforeClose = null;
+    openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>${fresh ? "✓ Delivered: " : "Signed Receipt: "}${esc(e.jobNo)}</h2>
+      <div id="sheetMsg" class="msg" role="status"></div>
+      <button type="button" class="wa" data-s-act="send">Send Signed Receipt on WhatsApp</button>
+      ${canShare(file) ? `<p class="small">Choose WhatsApp, then ${esc(e.name)}.</p><button type="button" class="outline" data-s-act="chat">Send Only a Message to ${esc(e.name)}</button>` : ""}
+      <button type="button" class="ghost" data-s-act="download">Download Receipt</button>
+      <button type="button" class="ghost" data-s-act="close">Close</button>
+      <img class="receipt" src="${url}" alt="Signed receipt for ${esc(e.jobNo)}">`);
+    sheet.querySelector(".receipt").onload = () => URL.revokeObjectURL(url);
+    sheetBtn("send").onclick = () => sendSigned(e, row, file);
+    if (sheetBtn("chat")) sheetBtn("chat").onclick = () => openWhatsApp(e, null, statusText(e, row.receipt.machines, "Delivered"));
+    sheetBtn("download").onclick = () => downloadFile(file);
+  }
+  async function viewSigned(id, deliveryId) {
+    const e = findEntry(id); if (!e || saving) return;
+    toast("Opening the signed receipt…");
+    try {
+      const rows = check(await sb.from("deliveries").select("*").eq("id", deliveryId));
+      if (!rows.length) throw new Error("It was not found.");
+      signedSheet(e, rows[0], await receiptFile(rows[0]), false);
+    } catch (err) { toast("Could not open the signed receipt: " + err.message); }
+  }
+  function closeSheet() { if (!saving && (!beforeClose || beforeClose())) sheet.close(); }
+  sheet.addEventListener("click", ev => { if (ev.target.closest('[data-s-act="close"]')) closeSheet(); });
+  sheet.addEventListener("cancel", ev => { ev.preventDefault(); closeSheet(); }); // Esc or the phone's Back button
+  sheet.addEventListener("close", () => { sheet.innerHTML = ""; });
   const renderLists = () => { renderEntries(); renderLog(); };
 
   /* ---------- Entry list ---------- */
@@ -554,6 +746,8 @@
     const id = btn.dataset.id;
     if (btn.dataset.act === "wa") { const e = findEntry(id); if (e) openWhatsApp(e); }
     else if (btn.dataset.act === "status") setStatus(id, Number(btn.dataset.i), btn.dataset.s);
+    else if (btn.dataset.act === "message") { const e = findEntry(id), i = Number(btn.dataset.i); if (e && !saving) messageSheet(e, i, e.machines[i].status); }
+    else if (btn.dataset.act === "signed") viewSigned(id, btn.dataset.delivery);
     else if (btn.dataset.act === "new") showTab("new");
     else if (btn.dataset.act === "contacts") showTab("contacts");
     else if (btn.dataset.act === "copy") copyReceipt(id);
