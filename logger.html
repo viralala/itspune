@@ -13,9 +13,26 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/style.css">
-  <link rel="stylesheet" href="assets/css/logger.css?v=2">
+  <link rel="stylesheet" href="assets/css/logger.css?v=3">
 </head>
 <body class="app">
+<div class="boot" id="bootView"><div><span></span>Loading…</div></div>
+
+<section class="auth" id="authView" hidden>
+  <div class="auth-card">
+    <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg>IT Solutions</a>
+    <h1>Service Inward Entry</h1>
+    <p class="muted">Staff only. Sign in with the shop login.</p>
+    <form id="authForm">
+      <div class="field"><label for="aEmail">ईमेल / Email</label><input id="aEmail" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="aPass">पासवर्ड / Password</label><input id="aPass" type="password" autocomplete="current-password" required></div>
+      <div id="authMsg" class="msg" role="status"></div>
+      <button class="btn btn-dark btn-lg" id="authBtn" type="submit">Sign in</button>
+    </form>
+  </div>
+</section>
+
+<div id="appView" hidden>
 <header class="app-top">
   <div class="app-top-in">
     <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg><span>IT Solutions <small>Service Inward Entry</small></span></a>
@@ -24,6 +41,7 @@
       <button type="button" class="tab" data-tab="list">Entries (<span id="entryCount">0</span>)</button>
       <button type="button" class="tab" data-tab="contacts">Contacts (<span id="contactCount">0</span>)</button>
     </nav>
+    <button type="button" class="btn btn-ghost btn-sm signout" id="signOut">Sign out</button>
   </div>
 </header>
 
@@ -82,10 +100,13 @@
     </div>
   </section>
 
-  <p class="tiny foot-note">माहिती फक्त या ब्राउझरमध्ये राहते / Data stays in this browser only.</p>
+  <p class="tiny foot-note">माहिती ऑनलाइन सेव्ह होते / Saved online. Sign in on any phone or computer to see the same list.</p>
 </main>
+</div>
 
 <div class="toast" id="toast" role="status"></div>
-<script src="assets/js/logger.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/js/config.js?v=3"></script>
+<script src="assets/js/logger.js?v=3"></script>
 </body>
 </html>

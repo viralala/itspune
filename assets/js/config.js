@@ -1,8 +1,8 @@
-/* Public configuration. The Supabase "publishable" key is safe to ship in the browser:
+/* Public configuration. The Supabase "anon" key is safe to ship in the browser:
    every table is protected by Row Level Security, and only staff accounts can read logs. */
 window.ITS_CONFIG = {
-  supabaseUrl: "https://gnpgdjpkxjakrxorunla.supabase.co",
-  supabaseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImducGdkanBreGpha3J4b3J1bmxhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MjMwMTAsImV4cCI6MjEwNzM5OTAxMH0.kcbPkPsg1xMXHUmE1k-B9Ns1H0tP_VgF_V7xgJZ6yog",
+  supabaseUrl: "https://dthoeidargaygldyzqco.supabase.co",
+  supabaseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aG9laWRhcmdheWdsZHl6cWNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwODIyMjMsImV4cCI6MjExMzY1ODIyM30.d0_W_IC8_FWA126xnnhZN8obYb3FLkOfDVuMLIHMkW4",
   business: {
     name: "I T Solutions",
     phoneDisplay: "098223 31168",

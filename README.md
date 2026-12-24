@@ -1,19 +1,16 @@
 # itspune.in — I T Solutions website
 
-Static site in `site/` (plain HTML/CSS/JS, no build step), hosted on Vercel, with a device logger that stores data in the browser.
+Static site in `site/` (plain HTML/CSS/JS, no build step), hosted on Vercel, with Supabase storing the logger data.
 
 | What | Where |
 |---|---|
 | Live site | https://itspune.vercel.app (→ https://itspune.in once DNS is updated) |
 | Vercel project | `viralalas-projects/itspune` |
-| Supabase project (used only by `/track`) | `itspune` (ref `gnpgdjpkxjakrxorunla`, Mumbai) |
+| Supabase project | `itspune` (ref `dthoeidargaygldyzqco`, Mumbai) |
 | Pages | `/` home · `/track` customer tracking · `/logger` staff app · `/privacy` · `/terms` |
 
 ## Redeploy after editing
-```
-cd site
-vercel deploy --prod --yes --scope viralalas-projects
-```
+Commit and push to `master`; Vercel publishes it automatically.
 
 ## Domain DNS (set at cyberage.in)
 | Type | Name | Value |
@@ -24,7 +21,7 @@ vercel deploy --prod --yes --scope viralalas-projects
 Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.brizy.site`).
 
 ## Device logger: how it works
-`/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). It has no login and no server.
+`/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). Staff sign in with the shop login (Supabase dashboard → Authentication → Users).
 
 1. **New Entry**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
 2. **Entries**: search, filter by status, resend, edit, delete.
@@ -32,7 +29,9 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 
 WhatsApp opens the customer's chat with the receipt typed: the app (`whatsapp://`) on phones, WhatsApp Web on computers.
 
-### Data
-Everything is in the browser's localStorage (`its_entries`, `its_contacts`, `its_counter`). It is separate for each device, browser and web address, does not sync, and is lost if browser data is cleared.
-
-`/track` still reads the older Supabase database, so it does **not** show entries made in this logger. The previous Supabase logger is kept in `../old-logger-backup/`.
+### Data (Supabase)
+- `entries`: one row per job; `job_no` is assigned by the database. `machines` is a JSON list.
+- `contacts`: imported contacts, one per mobile number.
+- `staff`: emails allowed to use the logger. The first confirmed account to sign in becomes the owner; add others here.
+- Row Level Security lets only `staff` read or write. `track_device(lot, phone_last4)` is the only public function.
+- Entries saved in a browser by the earlier version are moved online at the first sign-in on that browser.
