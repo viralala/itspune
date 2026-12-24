@@ -20,22 +20,50 @@ window.ITSNameplate = (() => {
   const TYPES = [["Plotter", /\bplotter\b/i], ["Scanner", /\bscanner\b/i], ["Printer", /\b(?:printer|mfp|multifunction|toner|cartridge)\b/i], ["Laptop", /\b(?:laptop|notebook)\b/i], ["Desktop", /\bdesktop\b/i]];
 
   const tidy = s => s.replace(/[|_~*"'“”‘’©®™<>{}\[\]\\]/g, " ").replace(/\s+/g, " ").replace(/^[\s:.,;\-–—=]+|[\s:.,;\-–—=(]+$/g, "");
-  // Labels are matched loosely: makers abbreviate them (Ser. No, SR NO, SCR NO, S/N, SL No) and the reader mixes up i/l/1 and o/0.
-  const NO = "(?:n[o0\u00b0\u00bae]|num(?:ber)?|nr|#)(?![a-z0-9])[.\\s]*";
-  const START = "(?<![a-z0-9])";
-  const SERVICE_TAG = new RegExp(START + "(?:service|svc)\\s?tag(?:\\s?\\(?s\\s?\\/\\s?n\\)?)?", "i");
+  /* Labels are matched loosely: makers abbreviate them (Ser. No, SERNO, SR NO, SCR NO, S/N, SL No, Mdl, M/N) and the
+     reader mixes up letters (Sefial, Sen No, Serial Ho, Mooel, Nodel). Lists run from the surest label to the weakest. */
+  const START = "(?<![a-z0-9])", END = "(?![a-z0-9])", GAP = "[.\\s\\/-]*";
+  const NO = "(?:n[o0\u00b0\u00ba]s?|num(?:ber|mer)?|nbr|nr|#)" + END + "[.\\s]*";
+  const NO_MISREAD = "(?:" + NO + "|[hnm][o0cqg]" + END + "[.\\s]*)";
+  const any = (...list) => list.map(x => new RegExp(START + x, "i"));
+  const SERVICE_TAG = any("(?:service|svc)\\s?tag(?:\\s?\\(?s\\s?\\/\\s?n\\)?)?");
+  const SERIAL_WORD = "(?:[s5$]?[ec3][rfpk][il1|!jt]?a[il1|!jt]|s[ec]r[il1|!]a?|serie[ns]?)";
   const SERIAL = [
-    new RegExp(START + "[s5][ec]r[il1|!]?[a-z0-9|!]?[il1|!]?(?![a-z0-9])[.\\s\\/-]*" + NO, "i"), // Serial No, Ser No, SCR No, Seria1 No
-    new RegExp(START + "(?:s[ec]r[il1|!]a?[il1|!]|seral|serie)(?![a-z0-9])[.\\s]*(?:code|id)?", "i"), // Serial: / Serial
-    new RegExp(START + "s(?:rl|r|l|e)?[.\\s\\/|-]*" + NO, "i"), // SR NO, SL NO, S.No, SNo
-    new RegExp(START + "(?:m(?:fg|fr|achine)[.\\s]*)?[s5]\\s?[\\/|\\\\.-]?\\s?n(?![a-z0-9])", "i"), // S/N, SN, S.N., S-N
-    new RegExp(START + "(?:s[ec]r|srl|sr)(?![a-z0-9])[.\\s]*(?=[:=#])", "i"), // SER: / SCR: / SR:
-    new RegExp(START + "(?:machine|unit)\\s?" + NO, "i")
+    ...any(
+      SERIAL_WORD + GAP + NO_MISREAD, // Serial No, SerialNo, Serie Nr, Sefial No
+      "(?:s[ec]r[il1|!]?a[il1|!]|serie)" + END + "[.\\s]*(?:code|id|n)?" + END, // Serial: / Serial
+      "[s5][ecf][a-z0-9|!][il1|!]?" + GAP + NO_MISREAD, // Ser No, SERNO, SCR No, Sen No
+      "s(?:rl|r|l|e)?[.\\s\\/|-]*" + NO, // SR NO, SL NO, S.No, SNo, S#
+      "(?:m(?:fg|fr|achine)[.\\s]*)?[s5$]\\s?[\\/|\\\\.-]?\\s?n" + END, // S/N, SN, S.N., S-N
+      "s[il1|]n(?=\\s*[:=])", // S/N read as SIN:
+      "(?:s[ec]r|srl|sr|sl|st)" + END + "[.\\s]*(?=[:=#])", // SER: / SCR: / SR: / SL:
+      "\\(1?s\\)" // the (S) printed beside a serial barcode
+    ),
+    /^\W*(?:s[ec]r|srl|sr|sl|st)[.\s]*$/i, // alone on its line, the value is below
+    /^\W*(?:s[ec]r|srl|sr)[.\s]+(?=[a-z0-9-]*\d[a-z0-9-]*$)(?=\S{7})/i, // SER AB1234567
+    /^\W*(?:sl|st)[.\s]+(?=[a-z0-9-]*[a-z])(?=[a-z0-9-]*\d[a-z0-9-]*$)(?=\S{8})/i,
+    ...any(
+      "(?:machine|m\\s?\\/\\s?c|mc|unit|body|chassis|equipment|instrument|production|manufacturing|mfg|mfr|fab|tag)[.\\s]*(?:" + NO + "|id" + END + ")",
+      "(?:id\\s?" + NO + "|matricola" + END + "|snid" + END + ")"
+    )
   ];
-  const MODEL = new RegExp(START + "(?:(?:type\\s?\\/\\s?)?m[o0]de[l1i|](?:\\s?\\/\\s?type)?(?![a-z0-9])\\s?(?:name|code|id|" + NO + ")?|(?:mdl?|mod)(?![a-z0-9])[.\\s]*(?:" + NO + ")?|m\\s?\\/\\s?n(?![a-z0-9])|product\\s?name)", "i");
-  const PRODUCT = new RegExp(START + "(?:prod(?:uct)?[.\\s]*(?:code|id|" + NO + ")|type\\s?" + NO + "|p\\s?\\/\\s?n(?![a-z0-9]))", "i");
+  const MODEL = any(
+    "(?:[mn][o0cq][dobq0][ef]|[o0]d[ef])[l1i|!]{1,2}[eo0]?(?:" + GAP + NO_MISREAD + "|" + END + GAP + "(?:(?:name|code|id|type)" + END + ")?)(?:\\s?\\(m\\))?", // Model, Model No, ModelNo, Mooel
+    "(?:mdl?|mod)" + GAP + NO, "(?:mdl|mod)" + END + "[.\\s]*", "md" + END + "[.\\s]*(?=[:=])", // Mdl No, Mod.
+    "m[.\\s\\/-]*n?[o0]?" + "(?<=n|n[o0])" + END + "[.\\s]*", "m\\s?#", // M/N, M.N., M No, M#
+    "product\\s?name" + END
+  );
+  const PRODUCT = [
+    ...any("prod(?:uct)?[.\\s]*(?:code|id" + END + "|" + NO + ")", "type\\s?" + NO, "p\\s?\\/\\s?n" + END),
+    ...["product", "(?:machine|device|equipment|unit|printer)", "mtm", "sku", "ref(?:erence)?", "item", "(?:part|pn)", "cat(?:alog(?:ue)?)?", "art(?:icle)?", "type", "name"]
+      .map(w => new RegExp("^\\W*" + w + "(?![a-z0-9])[.\\s]*(?:(?:name|type|code)(?![a-z0-9])|" + NO + ")?", "i"))
+  ];
   const RATING = /^\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?(?:V|VAC|VDC|HZ|A|MA|W|KG|MM)?$/;
-  const cutNext = s => s.split(/\s(?=(?:[s5]\s?\/\s?n|s[ec]r(?:ial)?\b|sr\.?\s?no|prod(?:uct)?\.?\s?(?:no|id|number|code)|p\s?\/\s?n|part|reg|input|rating|made|service|date|snid|mtm|\d+(?:\.\d+)?\s?v\b|\d{3}\s?-\s?\d{3}\s?v)\b)/i)[0];
+  const NEXT = /\s(?=(?:[s5]\s?\/\s?n|s[ec]r(?:ial)?\b|sr\.?\s?no|prod(?:uct)?\.?\s?(?:no|id|number|code)|p\s?\/\s?n|part|reg|input|rating|made|service|date|snid|mtm|\d+(?:\.\d+)?\s?v\b|\d{3}\s?-\s?\d{3}\s?v)\b)/i;
+  // Drops whatever follows the value on the same line, such as the next label.
+  const cutNext = s => SERIAL.reduce((t, label) => { const m = t.match(label); return m && m.index > 1 && /\s/.test(t[m.index - 1]) ? t.slice(0, m.index) : t; }, s.split(NEXT)[0]);
+  const startsWithLabel = line => [...SERIAL, ...MODEL, ...PRODUCT].some(l => { const m = line.match(l); return m && m.index < 2; });
+  const onlyLabel = (line, labels) => labels.some(l => { const m = line.match(l); return m && m.index < 2 && !/[a-z0-9]/i.test(line.slice(m.index + m[0].length)); });
 
   // Finds the value after a label such as "Serial No.", on the same line or on the next one.
   function after(lines, label, valid) {
@@ -43,12 +71,12 @@ window.ITSNameplate = (() => {
     for (let i = 0; i < lines.length; i++) {
       const m = lines[i].match(label); if (!m) continue;
       const same = valid(lines[i].slice(m.index + m[0].length)); if (same) return same;
-      if (lines[i + 1] !== undefined) { const next = valid(lines[i + 1]); if (next) return next; }
+      if (lines[i + 1] !== undefined) { const next = !startsWithLabel(lines[i + 1]) && valid(lines[i + 1]); if (next) return next; }
     }
     return "";
   }
   const serialValue = s => {
-    const v = s.toUpperCase().replace(/\s?-\s?/g, "-").replace(/^[^A-Z0-9]+/, "");
+    const v = s.replace(/^\W*\(?(?:1?s|s\s?\/?\s?n|serial)\)/i, "").toUpperCase().replace(/\s?-\s?/g, "-").replace(/^[^A-Z0-9]+/, "");
     if (/^\d{2,3}(?:-\d{2,3})?\s?V/.test(v)) return "";
     const good = x => /\d/.test(x) && !RATING.test(x) || /^\d{6,}$/.test(x);
     let m = v.match(/^([A-Z0-9][A-Z0-9-]{4,24})(?![A-Z0-9])/);
@@ -62,8 +90,31 @@ window.ITSNameplate = (() => {
     return /[a-z0-9]{2}/i.test(v) && /\d/.test(v) ? v : "";
   };
 
+  // Codes from a weaker label such as Type or Ref: must not be a voltage, date or count.
+  const productValue = s => { const v = modelValue(s); return /(?=[a-z-]*\d)[a-z0-9-]{3}/i.test(v) && !/(?<![a-z0-9])[\d.]+\s?(?:v|vac|vdc|hz|a|ma|w)\b/i.test(v) ? v : ""; };
+
+  // Sticker tables: labels side by side above their values, or a column of labels read before the column of values.
+  function untangle(lines) {
+    const out = [], kind = l => onlyLabel(l, SERIAL) ? "Serial No: " : onlyLabel(l, MODEL) ? "Model: " : onlyLabel(l, PRODUCT) ? "Product No: " : "";
+    for (let i = 0; i < lines.length; i++) {
+      const values = (lines[i + 1] || "").split(/\s+/);
+      if (values.length === 2 && values.every(v => /\d/.test(v))) {
+        const cut = [...lines[i].matchAll(/\s+/g)].find(m => { const a = kind(lines[i].slice(0, m.index)), b = kind(lines[i].slice(m.index + m[0].length)); return a && b && a !== b; });
+        if (cut) { out.push(kind(lines[i].slice(0, cut.index)) + values[0], kind(lines[i].slice(cut.index + cut[0].length)) + values[1]); i++; continue; }
+      }
+      let n = 0; while (lines[i + n] && kind(lines[i + n])) n++;
+      const column = lines.slice(i + n, i + 2 * n);
+      if (n > 1 && column.length === n && column.every(v => !startsWithLabel(v) && /\d/.test(v))) {
+        column.forEach((v, k) => out.push(kind(lines[i + k]) + v)); i += 2 * n - 1; continue;
+      }
+      out.push(lines[i]);
+    }
+    return out;
+  }
+
   function parse(text) {
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const flat = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u2116/g, "No").replace(/_/g, " "); // é to e, № to No
+    const lines = untangle(flat.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
     const all = lines.join("\n");
     let type = "", make = "", model = "";
     for (const [t, mk, re] of FAMILIES) {
@@ -77,7 +128,7 @@ window.ITSNameplate = (() => {
     if (!type) type = (TYPES.find(([, re]) => re.test(all)) || [""])[0];
     if (!/\d/.test(model)) { // "LaserJet" alone is not enough: look for a labelled model number
       const plain = lines.filter(l => !/reg(?:ulatory|\.)?\s?model/i.test(l));
-      const v = after(plain, MODEL, modelValue) || after(lines, MODEL, modelValue) || (model ? "" : after(plain, PRODUCT, modelValue));
+      const v = after(plain, MODEL, modelValue) || after(lines, MODEL, modelValue) || (model ? "" : after(plain, PRODUCT, productValue));
       if (v) model = v;
     }
     if (make && model.toLowerCase().startsWith(make.toLowerCase() + " ")) model = model.slice(make.length + 1);
@@ -154,6 +205,7 @@ window.ITSNameplate = (() => {
       await pass(image, "3", "0");
       if (score(best) < 2) lines = keep;
     }
+    if (score(best) >= 2 && !best.serial) await pass(canvas, "6", "1"); // one more look for the serial number
     return { ...best, codes: codes.filter(c => c !== best.serial), details: lines.join("\n") };
   }
   return { read, parse };

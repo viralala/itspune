@@ -4,7 +4,7 @@
   "use strict";
   const ACCESSORIES = ["Power cable", "Adapter/Charger", "USB/HDMI cable", "Toner/Cartridge", "Drum unit", "Ink bottles", "Paper tray", "Battery", "Mouse", "Keyboard", "Bag/Cover"];
   const TYPES = ["Printer", "Plotter", "Scanner", "Laptop", "Desktop", "Other"];
-  const STATUSES = ["Received", "In Progress", "Ready", "Delivered"];
+  const STATUSES = ["Received", "Estimate Cost", "In Progress", "Ready", "Delivered"];
   const statusClass = s => "s-" + String(s).toLowerCase().replace(/\W/g, "");
   const NEW_TITLE = "New Entry";
 
@@ -79,14 +79,14 @@
   }
 
   /* ---------- Status history ----------
-     Each machine keeps log: [{ status, at, delivery }], oldest first; delivery is the id of the signed receipt. Entries saved before this existed have none, so
+     Each machine keeps log: [{ status, at, delivery, estimate }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees. Entries saved before this existed have none, so
      their history starts at the entry date; a later status is listed without a date (at: null). */
   function history(e, m) {
     if (m.log && m.log.length) return m.log;
     const log = [{ status: "Received", at: e.created_at }];
     return m.status === "Received" ? log : [...log, { status: m.status, at: null }];
   }
-  const withStatus = (m, log, status, extra) => ({ ...m, status, log: log.length && log[log.length - 1].status === status ? log : [...log, { status, at: new Date().toISOString(), ...extra }] });
+  const withStatus = (m, log, status, extra) => ({ ...m, status, log: log.length && log[log.length - 1].status === status && !extra ? log : [...log, { status, at: new Date().toISOString(), ...extra }] });
 
   /* ---------- UI helpers ---------- */
   function showTab(name) {
@@ -197,8 +197,8 @@
       <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
       <div class="accChips mAcc"></div>
       <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
-      <label>Status<select class="mStatus">${options(STATUSES.filter(s => s !== "Delivered" || m.status === s), m.status)}</select></label>
-      <p class="small">To mark as Delivered, use the Status tab. It takes the receiver's signature.</p>
+      <label>Status<select class="mStatus">${options(STATUSES.filter(s => !["Estimate Cost", "Delivered"].includes(s) || m.status === s), m.status)}</select></label>
+      <p class="small">For Estimate Cost and Delivered, use the Status tab after saving.</p>
       <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
   }
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
@@ -370,6 +370,8 @@
 
   /* ---------- Status log: one card per machine ---------- */
   const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "no date";
+  const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
+  const lastEstimate = m => ((m.log || []).filter(h => h.estimate).pop() || {}).estimate || "";
   function renderLog() {
     const all = entryList.flatMap(e => e.machines.map((m, i) => ({ e, m, i })));
     const count = s => s === "All" ? all.length : all.filter(x => x.m.status === s).length;
@@ -384,7 +386,7 @@
         <h2>${esc(machineName(m))}</h2>
         <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
         <p>Problem: ${esc(m.problem)}</p>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}</b><span>${shortDate(h.at)}</span>${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
+        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
         <div class="legend">Change status</div>
         <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
         <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
@@ -410,24 +412,61 @@
   function sheetMsg(text) { showMsg("sheetMsg", text, false); $("sheetMsg").scrollIntoView({ block: "nearest" }); }
   function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
   const machineLines = ms => ms.map(m => (ms.length > 1 ? "- " : "Machine: ") + machineName(m)).join("\n");
-  function statusText(e, ms, status) {
+  function statusText(e, ms, status, price) {
     const many = ms.length > 1, it = many ? "machines" : "machine";
     const say = {
       "Received": `We have received your ${it} for service. We will message you when the work starts.`,
+      "Estimate Cost": `We have checked your ${it}. The estimated cost is *${price ? rupees(price) : "₹____"}*.\n\nWe are waiting for your approval. Please reply YES to approve, and we will start the work.`,
       "In Progress": `Work on your ${it} is in progress. We will message you when it is ready.`,
       "Ready": `Good news! Your ${it} ${many ? "are" : "is"} ready. Please collect ${many ? "them" : "it"} from our shop.`,
       "Delivered": `Your ${it} ${many ? "have" : "has"} been delivered. Thank you for choosing I T Solutions!`
     }[status];
     const end = status === "Ready" ? "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011\nMon-Sat 10 AM-7 PM | 9822331168"
       : (status === "Delivered" ? "" : "Check status online: https://itspune.in/track\n") + "I T Solutions, Pune | 9822331168";
-    return `Hello ${e.name},\n\n${say}\n\nJob No: ${e.jobNo}\n${machineLines(ms)}\nStatus: *${status}*\n\n${end}`;
+    return `Hello ${e.name},\n\n${say}\n\nJob No: ${e.jobNo}\n${machineLines(ms)}\nStatus: *${status === "Estimate Cost" ? "Waiting for your approval" : status}*\n\n${end}`;
   }
 
   function setStatus(id, i, status) {
     const e = findEntry(id), m = e && e.machines[i];
-    if (!m || saving || m.status === status) return;
+    if (!m || saving || (m.status === status && status !== "Estimate Cost")) return; // an estimate can be revised
     if (editingId === id) { toast("You are editing " + e.jobNo + ". Save or cancel that first."); return; }
-    if (status === "Delivered") deliverySheet(e, i); else messageSheet(e, i, status);
+    if (status === "Delivered") deliverySheet(e, i); else if (status === "Estimate Cost") estimateSheet(e, i); else messageSheet(e, i, status);
+  }
+  function estimateSheet(e, i) {
+    const m = e.machines[i], current = m.status === "Estimate Cost", old = lastEstimate(m);
+    openSheet(`<h2 id="sheetTitle">Estimate Cost</h2>
+      <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem: ${esc(m.problem)}</p>
+      <label>Estimated price (₹) *<input id="estPrice" class="price" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(old)}" autofocus></label>
+      <div id="sheetMsg" class="msg" role="alert"></div>
+      <button type="button" class="primary" data-s-act="save">Save Only</button>
+      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
+      <details><summary>See or change the message</summary><textarea id="sheetText" rows="11" aria-label="Message to customer"></textarea></details>
+      <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
+    // "₹ 1,500" and "Rs. 1500/-" are fine too; 0 means not a price
+    const price = () => { const v = $("estPrice").value.replace(/₹|rs\.?|\/-|,|\s/gi, ""); return /^\d{1,8}(\.\d{1,2})?$/.test(v) ? Number(v) : 0; };
+    let written = "";
+    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", price()); }; // keeps a message staff changed
+    fill(); written = $("sheetText").value;
+    $("estPrice").oninput = () => { fill(); clearMsg("sheetMsg"); };
+    const go = async send => {
+      if (saving) return;
+      const cost = price(), text = $("sheetText").value;
+      if (!cost) { sheetMsg("Please enter the price in numbers, like 1500."); $("estPrice").focus(); return; }
+      if (send && text !== written && !text.replace(/,/g, "").includes(String(cost))) { sheetMsg(`Your message does not have the price ${rupees(cost)}. Please check it.`); $("sheetText").closest("details").open = true; return; }
+      const tab = send ? holdTab() : null;
+      if (!current || cost !== old) {
+        sheetBusy(true);
+        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost }); }
+        catch (err) { if (tab) tab.close(); sheetBusy(false); sheetMsg("Estimate not saved: " + err.message); return; }
+        sheetBusy(false);
+      }
+      sheet.close();
+      toast(`✓ ${e.jobNo}: Estimate ${rupees(cost)}`);
+      if (send) openWhatsApp(e, tab, text);
+    };
+    sheetBtn("send").onclick = () => go(true);
+    sheetBtn("save").onclick = () => go(false);
+    beforeClose = null;
   }
   function messageSheet(e, i, status) {
     const m = e.machines[i], change = status !== m.status;
@@ -601,6 +640,7 @@
     if (all("Delivered")) return "Delivered";
     if (all("Ready", "Delivered")) return "Ready";
     if (e.machines.some(m => m.status === "In Progress" || m.status === "Ready")) return "In Progress";
+    if (e.machines.some(m => m.status === "Estimate Cost")) return "Estimate Cost";
     return "Received";
   }
   function renderEntries() {
@@ -746,7 +786,7 @@
     const id = btn.dataset.id;
     if (btn.dataset.act === "wa") { const e = findEntry(id); if (e) openWhatsApp(e); }
     else if (btn.dataset.act === "status") setStatus(id, Number(btn.dataset.i), btn.dataset.s);
-    else if (btn.dataset.act === "message") { const e = findEntry(id), i = Number(btn.dataset.i); if (e && !saving) messageSheet(e, i, e.machines[i].status); }
+    else if (btn.dataset.act === "message") { const e = findEntry(id), i = Number(btn.dataset.i); if (e && !saving) { if (e.machines[i].status === "Estimate Cost") setStatus(id, i, "Estimate Cost"); else messageSheet(e, i, e.machines[i].status); } }
     else if (btn.dataset.act === "signed") viewSigned(id, btn.dataset.delivery);
     else if (btn.dataset.act === "new") showTab("new");
     else if (btn.dataset.act === "contacts") showTab("contacts");
