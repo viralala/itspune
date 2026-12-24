@@ -21,8 +21,7 @@ b { font-weight: 600; }
 
 /* ---------- tabs ---------- */
 .tabs { position: sticky; top: 0; z-index: 5; display: flex; background: #fff; border-bottom: 1px solid var(--line); padding: 0 max(4px, (100% - 760px) / 2); }
-.tabs button { flex: 1; min-width: 0; margin: 0; padding: 8px 2px; border-radius: 0; border-bottom: 5px solid transparent; background: none; color: var(--muted); font-size: 18px; font-weight: 400; line-height: 1.3; }
-.tabs b { display: block; font-size: 19px; }
+.tabs button { flex: 1; min-width: 0; margin: 0; padding: 8px 2px; border-radius: 0; border-bottom: 5px solid transparent; background: none; color: var(--muted); font-size: 20px; font-weight: 600; }
 .tabs .on { color: var(--ink); border-bottom-color: var(--orange); }
 
 /* ---------- controls ---------- */
@@ -85,5 +84,5 @@ pre { white-space: pre-wrap; background: var(--card); padding: 16px; border-radi
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--dark); color: #fff; padding: 16px 22px; border-radius: 22px; font-size: 20px; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 9; width: max-content; max-width: calc(100% - 32px); }
 .toast.on { opacity: 1; }
-@media (max-width: 420px) { .card { padding: 18px 14px; } h1 { font-size: 27px; } .tabs b { font-size: 18px; } }
+@media (max-width: 420px) { .card { padding: 18px 14px; } h1 { font-size: 27px; } .tabs button { font-size: 18px; } }
 @media (min-width: 600px) { .tiles, .set-status { grid-template-columns: repeat(4, 1fr); } }

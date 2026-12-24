@@ -5,9 +5,8 @@
   const ACCESSORIES = ["Power cable", "Adapter/Charger", "USB/HDMI cable", "Toner/Cartridge", "Drum unit", "Ink bottles", "Paper tray", "Battery", "Mouse", "Keyboard", "Bag/Cover"];
   const TYPES = ["Printer", "Plotter", "Scanner", "Laptop", "Desktop", "Other"];
   const STATUSES = ["Received", "In Progress", "Ready", "Delivered"];
-  const STATUS_MR = { "Received": "मिळाले", "In Progress": "काम चालू", "Ready": "तयार", "Delivered": "दिले" };
   const statusClass = s => "s-" + String(s).toLowerCase().replace(/\W/g, "");
-  const NEW_TITLE = "नवीन नोंद / New Entry";
+  const NEW_TITLE = "New Entry";
 
   const cfg = window.ITS_CONFIG;
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
@@ -24,7 +23,7 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const makeModel = m => [m.make, m.model].filter(Boolean).join(" ");
   const machineName = m => [m.type, makeModel(m)].filter(Boolean).join(" — ");
-  const statusTag = s => `<span class="status ${statusClass(s)}">${esc(STATUS_MR[s] || "")} / ${esc(s)}</span>`;
+  const statusTag = s => `<span class="status ${statusClass(s)}">${esc(s)}</span>`;
 
   /* ---------- Storage ----------
      The lists are kept in memory for search and rendering; every change is written to Supabase first. */
@@ -36,7 +35,7 @@
   const fromRow = r => ({ ...r, jobNo: jobNo(r.job_no), date: new Date(r.entry_date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) });
   function check({ data, error }) {
     if (!error) return data;
-    throw new Error(/fetch|network/i.test(error.message) ? "इंटरनेट तपासा / No connection. Check the internet and try again." : error.message);
+    throw new Error(/fetch|network/i.test(error.message) ? "No connection. Check the internet and try again." : error.message);
   }
   async function fetchAll(table, order) { // the API returns at most 1000 rows per request
     const rows = [];
@@ -143,7 +142,7 @@
   const waQuery = e => "send?phone=" + normalizeNumber(e.mobile) + "&text=" + encodeURIComponent(receiptText(e));
   const waFallbackUrl = e => "https://api.whatsapp.com/" + waQuery(e);
   function openWhatsApp(e, tab) {
-    if (!normalizeNumber(e.mobile)) { toast("मोबाईल क्रमांक चुकीचा आहे / Invalid mobile number."); return; }
+    if (!normalizeNumber(e.mobile)) { toast("Invalid mobile number."); return; }
     if (isPhone) { window.location.href = "whatsapp://" + waQuery(e); return; }
     const url = "https://web.whatsapp.com/" + waQuery(e);
     if (tab && !tab.closed) { tab.location.href = url; return; }
@@ -161,19 +160,19 @@
     const n = normalizeNumber(e.mobile);
     let html = "";
     if (n) html += `<button type="button" class="wa" data-act="wa" data-id="${e.id}">${label}</button>`;
-    html += `<details><summary>इतर पर्याय / More ways to send</summary><a class="btn ghost" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">SMS पाठवा / Send SMS</a>`;
-    if (e.email) html += `<a class="btn ghost" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Email पाठवा / Send Email</a>`;
-    html += `<button type="button" class="ghost" data-act="copy" data-id="${e.id}">पावती कॉपी करा / Copy Receipt</button></details>`;
+    html += `<details><summary>More ways to send</summary><a class="btn ghost" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">Send SMS</a>`;
+    if (e.email) html += `<a class="btn ghost" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Send Email</a>`;
+    html += `<button type="button" class="ghost" data-act="copy" data-id="${e.id}">Copy Receipt</button></details>`;
     return html;
   }
   function copyReceipt(id) {
     const e = findEntry(id); if (!e) return;
     const text = receiptText(e);
-    const done = () => toast("पावती कॉपी झाली ✓ Receipt copied. Paste in WhatsApp and tap Send.");
+    const done = () => toast("✓ Receipt copied. Paste in WhatsApp and tap Send.");
     const fallback = () => {
       const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
       const ok = document.execCommand("copy"); ta.remove();
-      if (ok) done(); else prompt("Copy करा / Copy this receipt:", text);
+      if (ok) done(); else prompt("Copy this receipt:", text);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
     else fallback();
@@ -184,16 +183,16 @@
   function machineHTML(m) {
     return `
       <h3 class="mTitle"></h3>
-      <label>प्रकार / Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
-      <label>कंपनी / Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
-      <label>मॉडेल / Model no.<input class="mModel" value="${esc(m.model)}"></label>
-      <label>अनुक्रमांक / Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
-      <label>बिघाड / Problem in machine *<textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
-      <div class="legend">सोबत दिलेल्या वस्तू / Accessories given <span class="small">(tap to select)</span></div>
+      <label>Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
+      <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
+      <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
+      <label>Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
+      <label>Problem in machine *<textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
+      <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
       <div class="accChips"></div>
-      <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="इतर / Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">जोडा / Add</button></div>
-      <label>स्थिती / Status<select class="mStatus">${options(STATUSES, m.status)}</select></label>
-      <button type="button" class="ghost smallbtn" data-m="copy">कॉपी करा / Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">काढा / Remove</button>`;
+      <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
+      <label>Status<select class="mStatus">${options(STATUSES, m.status)}</select></label>
+      <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
   }
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
   function setAcc(box, acc) {
@@ -202,7 +201,7 @@
   }
   function addAcc(box, value) { const acc = getAcc(box); if (value && !acc.includes(value)) acc.push(value); setAcc(box, acc); }
   const machineBoxes = () => [...document.querySelectorAll(".machine")];
-  function renumber() { machineBoxes().forEach((b, i) => { b.querySelector(".mTitle").textContent = `मशीन ${i + 1} / Machine ${i + 1}`; }); }
+  function renumber() { machineBoxes().forEach((b, i) => { b.querySelector(".mTitle").textContent = `Machine ${i + 1}`; }); }
   function addMachine(data) {
     const m = { type: "Printer", make: "", model: "", serial: "", problem: "", accessories: [], status: "Received", ...data };
     const box = document.createElement("div");
@@ -225,7 +224,7 @@
     if (btn.dataset.m === "copy") {
       addMachine({ ...readMachine(box), serial: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (btn.dataset.m === "remove") {
-      if (machineBoxes().length <= 1) { toast("किमान एक मशीन हवे / At least one machine is needed."); return; }
+      if (machineBoxes().length <= 1) { toast("At least one machine is needed."); return; }
       box.remove(); renumber();
     } else if (btn.dataset.m === "addAcc") {
       const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
@@ -246,11 +245,11 @@
   async function saveEntry(sendWhatsApp) {
     if (saving) return;
     const name = $("custName").value.trim(), mobile = $("custMobile").value.trim();
-    if (!name) { formError("ग्राहकाचे नाव भरा / Please enter customer name."); $("custName").focus(); return; }
-    if (!normalizeNumber(mobile)) { formError("मोबाईल क्रमांक चुकीचा आहे / Invalid mobile number. 10-digit number भरा."); $("custMobile").focus(); return; }
+    if (!name) { formError("Please enter customer name."); $("custName").focus(); return; }
+    if (!normalizeNumber(mobile)) { formError("Invalid mobile number. Please enter a 10-digit number."); $("custMobile").focus(); return; }
     const machines = machineBoxes().map(readMachine).map(m => withStatus(m, m.log, m.status));
     const missing = machines.findIndex(m => !m.problem);
-    if (missing >= 0) { formError(`मशीन ${missing + 1} चा बिघाड भरा / Please enter problem for Machine ${missing + 1}.`); machineBoxes()[missing].querySelector(".mProblem").focus(); return; }
+    if (missing >= 0) { formError(`Please enter problem for Machine ${missing + 1}.`); machineBoxes()[missing].querySelector(".mProblem").focus(); return; }
 
     const details = { name, mobile, address: $("custAddress").value.trim(), email: $("custEmail").value.trim(), machines };
     const tab = sendWhatsApp ? holdTab() : null;
@@ -261,7 +260,7 @@
       if (editingId) {
         // Only update the version that was opened, so two devices can't silently overwrite each other.
         rows = check(await sb.from("entries").update(details).eq("id", editingId).eq("updated_at", editingVersion).select());
-        if (!rows.length) { await refresh(); throw new Error("ही नोंद दुसऱ्या डिव्हाइसवर बदलली किंवा काढली आहे / This entry was changed or deleted on another device. Open it again from Entries."); }
+        if (!rows.length) { await refresh(); throw new Error("This entry was changed or deleted on another device. Open it again from Entries."); }
       } else {
         // newId stays the same until the save succeeds, so retrying after a lost connection can't create two jobs.
         check(await sb.from("entries").upsert({ id: newId, ...details }, { onConflict: "id", ignoreDuplicates: true }));
@@ -271,7 +270,7 @@
       entry = fromRow(rows[0]);
     } catch (err) {
       if (tab) tab.close();
-      showMsg("formMsg", "Save झाले नाही / Saving failed: " + err.message, false);
+      showMsg("formMsg", "Saving failed: " + err.message, false);
       return;
     } finally { setSaving(false); }
 
@@ -288,11 +287,11 @@
   }
   function showAfterSave(e) {
     $("afterSave").innerHTML = `<div class="card saved" data-entry="${e.id}">
-      <h2>✓ Save झाले / Saved: ${esc(e.jobNo)}</h2>
+      <h2>✓ Saved: ${esc(e.jobNo)}</h2>
       <pre>${esc(receiptText(e))}</pre>
-      ${sendButtons(e, "WhatsApp वर पावती पाठवा<br>Send Receipt on WhatsApp")}
-      <button type="button" class="primary" data-act="new">+ नवीन नोंद / New Entry</button>
-      <p class="small">WhatsApp उघडले नाही? / WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
+      ${sendButtons(e, "Send Receipt on WhatsApp")}
+      <button type="button" class="primary" data-act="new">+ New Entry</button>
+      <p class="small">WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
     </div>`;
     $("entryForm").hidden = true;
     window.scrollTo({ top: 0 });
@@ -313,14 +312,14 @@
     editingId = id; editingVersion = e.updated_at;
     $("custName").value = e.name; $("custMobile").value = e.mobile; $("custAddress").value = e.address || ""; $("custEmail").value = e.email || "";
     $("machines").innerHTML = ""; e.machines.forEach(m => addMachine({ ...m, log: history(e, m) }));
-    $("formTitle").textContent = "नोंद बदला / Edit " + e.jobNo;
+    $("formTitle").textContent = "Edit " + e.jobNo;
     $("cancelEdit").hidden = false;
     showTab("new");
   }
   async function deleteEntry(id) {
-    if (saving || !confirm("ही नोंद कायमची काढायची का? / Delete this entry permanently?")) return;
+    if (saving || !confirm("Delete this entry permanently?")) return;
     try { check(await sb.from("entries").delete().eq("id", id)); }
-    catch (err) { toast("Delete झाले नाही / Not deleted: " + err.message); return; }
+    catch (err) { toast("Not deleted: " + err.message); return; }
     entryList = entryList.filter(e => e.id !== id);
     // The form or the saved receipt may still show the deleted entry. Leave any other entry being typed alone.
     if (editingId === id || $("afterSave").querySelector(`[data-entry="${id}"]`)) resetForm();
@@ -328,11 +327,11 @@
   }
 
   /* ---------- Status log: one card per machine ---------- */
-  const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "तारीख नाही / no date";
+  const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "no date";
   function renderLog() {
     const all = entryList.flatMap(e => e.machines.map((m, i) => ({ e, m, i })));
     const count = s => s === "All" ? all.length : all.filter(x => x.m.status === s).length;
-    $("logTiles").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="tile ${statusClass(s)}" data-status="${s}" aria-pressed="${logStatus === s}"><strong>${count(s)}</strong>${STATUS_MR[s] || "सर्व"}<br>${s}</button>`).join("");
+    $("logTiles").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="tile ${statusClass(s)}" data-status="${s}" aria-pressed="${logStatus === s}"><strong>${count(s)}</strong>${s}</button>`).join("");
     const q = $("logSearch").value.trim().toLowerCase();
     const shown = all.filter(({ e, m }) => (logStatus === "All" || m.status === logStatus)
       && (!q || [e.jobNo, e.name, e.mobile, m.type, m.make, m.model, m.serial].join(" ").toLowerCase().includes(q)));
@@ -342,27 +341,27 @@
         ${statusTag(m.status)}
         <h2>${esc(machineName(m))}</h2>
         <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
-        <p>बिघाड / Problem: ${esc(m.problem)}</p>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(STATUS_MR[h.status] || "")} / ${esc(h.status)}</b><span>${shortDate(h.at)}</span></li>`).join("")}</ol>
-        <div class="legend">स्थिती बदला / Change status</div>
-        <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${STATUS_MR[s]}<br>${s}</button>`).join("")}</div>
-      </article>`).join("") || '<p class="small">मशीन नाहीत / No machines found.</p>';
+        <p>Problem: ${esc(m.problem)}</p>
+        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}</b><span>${shortDate(h.at)}</span></li>`).join("")}</ol>
+        <div class="legend">Change status</div>
+        <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
+      </article>`).join("") || '<p class="small">No machines found.</p>';
   }
   async function setStatus(id, i, status) {
     const e = findEntry(id), m = e && e.machines[i];
     if (!m || saving || m.status === status) return;
-    if (editingId === id) { toast("आधी बदल Save करा / You are editing " + e.jobNo + ". Save or cancel that first."); return; }
-    if (!confirm(`${e.jobNo} · ${machineName(m)}\n${e.name}\n\nस्थिती बदलायची का? / Change status to "${status}"?`)) return;
+    if (editingId === id) { toast("You are editing " + e.jobNo + ". Save or cancel that first."); return; }
+    if (!confirm(`${e.jobNo} · ${machineName(m)}\n${e.name}\n\nChange status to "${status}"?`)) return;
     saving = true;
     try {
       const machines = e.machines.map((x, n) => n === i ? withStatus(x, history(e, x), status) : x);
       const rows = check(await sb.from("entries").update({ machines }).eq("id", id).eq("updated_at", e.updated_at).select());
-      if (!rows.length) { await refresh(); throw new Error("ही नोंद दुसऱ्या डिव्हाइसवर बदलली आहे / This entry was changed on another device. Please check it and try again."); }
+      if (!rows.length) { await refresh(); throw new Error("This entry was changed on another device. Please check it and try again."); }
       entryList = entryList.map(x => x.id === id ? fromRow(rows[0]) : x);
       if ($("afterSave").querySelector(`[data-entry="${id}"]`)) resetForm(); // that receipt shows the old status
       renderLists();
-      toast(`✓ ${e.jobNo}: ${STATUS_MR[status]} / ${status}`);
-    } catch (err) { toast("स्थिती बदलली नाही / Status not changed: " + err.message); }
+      toast(`✓ ${e.jobNo}: ${status}`);
+    } catch (err) { toast("Status not changed: " + err.message); }
     finally { saving = false; }
   }
   const renderLists = () => { renderEntries(); renderLog(); };
@@ -376,7 +375,7 @@
     return "Received";
   }
   function renderEntries() {
-    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" data-status="${s}" aria-pressed="${filterStatus === s}">${STATUS_MR[s] || "सर्व"} / ${s}</button>`).join("");
+    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" data-status="${s}" aria-pressed="${filterStatus === s}">${s}</button>`).join("");
     const q = $("entrySearch").value.trim().toLowerCase(), list = entries();
     $("entryCount").textContent = list.length;
     const shown = list.filter(e => {
@@ -394,9 +393,9 @@
           <div>${esc(m.problem)}</div>
           ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
-        ${sendButtons(e, "WhatsApp वर पुन्हा पाठवा<br>Send Again on WhatsApp")}
-        <div class="row pair"><button type="button" class="outline" data-act="edit" data-id="${e.id}">बदला / Edit</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">काढा / Delete</button></div>
-      </article>`).join("") : '<p class="small">नोंदी नाहीत / No entries found.</p>';
+        ${sendButtons(e, "Send Again on WhatsApp")}
+        <div class="row pair"><button type="button" class="outline" data-act="edit" data-id="${e.id}">Edit</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">Delete</button></div>
+      </article>`).join("") : '<p class="small">No entries found.</p>';
   }
 
   /* ---------- Contacts ---------- */
@@ -433,11 +432,11 @@
   }
   async function importContacts() {
     const f = $("contactFile").files[0];
-    if (!f) { showMsg("contactMsg", "आधी फाइल निवडा / Please choose a .vcf or .csv file first.", false); return; }
+    if (!f) { showMsg("contactMsg", "Please choose a .vcf or .csv file first.", false); return; }
     try {
       const text = await f.text();
       const incoming = /\.csv$/i.test(f.name) ? parseCSV(text) : parseVCF(text);
-      if (!incoming.length) throw new Error("फाइलमध्ये संपर्क सापडले नाहीत / No contacts found in file.");
+      if (!incoming.length) throw new Error("No contacts found in file.");
       const map = new Map(contacts().map(c => [last10(c.mobile), c]));
       let added = 0, updated = 0;
       incoming.forEach(c => {
@@ -448,8 +447,8 @@
       const changed = new Set(incoming.map(c => last10(c.mobile)));
       await saveContacts([...map].filter(([k]) => changed.has(k)).map(([, c]) => c));
       contactList = [...map.values()]; updateContactCount();
-      showMsg("contactMsg", `झाले ✓ नवीन / New: ${added}, अद्ययावत / Updated: ${updated}, एकूण / Total: ${map.size}`, true);
-    } catch (err) { showMsg("contactMsg", "आयात अयशस्वी / Import failed: " + err.message, false); }
+      showMsg("contactMsg", `✓ New: ${added}, Updated: ${updated}, Total: ${map.size}`, true);
+    } catch (err) { showMsg("contactMsg", "Import failed: " + err.message, false); }
   }
   function updateContactCount() { $("contactCount").textContent = contacts().length; }
 
@@ -512,7 +511,7 @@
       await refresh();
       show("appView");
       if (moveError) toast("Entries saved in this browser could not be moved online yet: " + moveError.message);
-      else if (moved) toast("या ब्राउझरमधील माहिती ऑनलाइन हलवली ✓ Data from this browser is now online.");
+      else if (moved) toast("✓ Data from this browser is now online.");
     } catch (err) { show("authView"); showMsg("authMsg", err.message, false); }
   }
   $("authForm").addEventListener("submit", async ev => {
@@ -520,7 +519,7 @@
     $("authBtn").disabled = true; clearMsg("authMsg");
     const { error } = await sb.auth.signInWithPassword({ email: $("aEmail").value.trim(), password: $("aPass").value });
     $("authBtn").disabled = false;
-    if (error) { showMsg("authMsg", /invalid login/i.test(error.message) ? "ईमेल किंवा पासवर्ड चुकीचा आहे / Wrong email or password." : error.message, false); return; }
+    if (error) { showMsg("authMsg", /invalid login/i.test(error.message) ? "Wrong email or password." : error.message, false); return; }
     $("aPass").value = "";
     start();
   });
