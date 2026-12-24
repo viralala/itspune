@@ -79,7 +79,7 @@
   }
 
   /* ---------- Status history ----------
-     Each machine keeps log: [{ status, at, delivery, estimate }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees. Entries saved before this existed have none, so
+     Each machine keeps log: [{ status, at, delivery, estimate, note }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees and note what it is for. Entries saved before this existed have none, so
      their history starts at the entry date; a later status is listed without a date (at: null). */
   function history(e, m) {
     if (m.log && m.log.length) return m.log;
@@ -107,6 +107,8 @@
   }
 
   /* ---------- Receipt ---------- */
+  const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
+  const lastEstimate = m => (m.log || []).filter(h => h.estimate).pop() || { estimate: "", note: "" };
   function normalizeNumber(raw) {
     let d = String(raw || "").replace(/\D/g, "");
     if (d.length === 11 && d[0] === "0") d = d.slice(1);
@@ -124,6 +126,9 @@
       if (m.serial) lines.push("Serial No: " + m.serial);
       lines.push("Problem: " + m.problem);
       if (m.accessories && m.accessories.length) lines.push("Accessories given: " + m.accessories.join(", "));
+      const { estimate, note } = lastEstimate(m);
+      if (estimate) lines.push("Estimated cost: " + rupees(estimate));
+      if (note) lines.push("Estimate details: " + note);
       lines.push("Status: " + m.status);
     });
     lines.push("", "Checking Charges: Rs. 200", "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011", "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
@@ -370,9 +375,7 @@
 
   /* ---------- Status log: one card per machine ---------- */
   const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "no date";
-  const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
-  const lastEstimate = m => ((m.log || []).filter(h => h.estimate).pop() || {}).estimate || "";
-  function renderLog() {
+    function renderLog() {
     const all = entryList.flatMap(e => e.machines.map((m, i) => ({ e, m, i })));
     const count = s => s === "All" ? all.length : all.filter(x => x.m.status === s).length;
     $("logTiles").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="tile ${statusClass(s)}" data-status="${s}" aria-pressed="${logStatus === s}"><strong>${count(s)}</strong>${s}</button>`).join("");
@@ -386,7 +389,7 @@
         <h2>${esc(machineName(m))}</h2>
         <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
         <p>Problem: ${esc(m.problem)}</p>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
+        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
         <div class="legend">Change status</div>
         <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
         <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
@@ -412,11 +415,11 @@
   function sheetMsg(text) { showMsg("sheetMsg", text, false); $("sheetMsg").scrollIntoView({ block: "nearest" }); }
   function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
   const machineLines = ms => ms.map(m => (ms.length > 1 ? "- " : "Machine: ") + machineName(m)).join("\n");
-  function statusText(e, ms, status, price) {
+  function statusText(e, ms, status, price, note) {
     const many = ms.length > 1, it = many ? "machines" : "machine";
     const say = {
       "Received": `We have received your ${it} for service. We will message you when the work starts.`,
-      "Estimate Cost": `We have checked your ${it}. The estimated cost is *${price ? rupees(price) : "₹____"}*.\n\nWe are waiting for your approval. Please reply YES to approve, and we will start the work.`,
+      "Estimate Cost": `We have checked your ${it}. The estimated cost is *${price ? rupees(price) : "₹____"}*.${note ? "\n\n*Details:*\n" + note : ""}\n\nWe are waiting for your approval. Please reply YES to approve, and we will start the work.`,
       "In Progress": `Work on your ${it} is in progress. We will message you when it is ready.`,
       "Ready": `Good news! Your ${it} ${many ? "are" : "is"} ready. Please collect ${many ? "them" : "it"} from our shop.`,
       "Delivered": `Your ${it} ${many ? "have" : "has"} been delivered. Thank you for choosing I T Solutions!`
@@ -433,10 +436,11 @@
     if (status === "Delivered") deliverySheet(e, i); else if (status === "Estimate Cost") estimateSheet(e, i); else messageSheet(e, i, status);
   }
   function estimateSheet(e, i) {
-    const m = e.machines[i], current = m.status === "Estimate Cost", old = lastEstimate(m);
+    const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "" } = lastEstimate(m);
     openSheet(`<h2 id="sheetTitle">Estimate Cost</h2>
       <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem: ${esc(m.problem)}</p>
       <label>Estimated price (₹) *<input id="estPrice" class="price" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(old)}" autofocus></label>
+      <label>Description<textarea id="estNote" rows="4" maxlength="1000" placeholder="What is the cost for? Example: New fuser unit 1200, labour 300">${esc(oldNote)}</textarea></label>
       <div id="sheetMsg" class="msg" role="alert"></div>
       <button type="button" class="primary" data-s-act="save">Save Only</button>
       <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
@@ -444,19 +448,21 @@
       <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
     // "₹ 1,500" and "Rs. 1500/-" are fine too; 0 means not a price
     const price = () => { const v = $("estPrice").value.replace(/₹|rs\.?|\/-|,|\s/gi, ""); return /^\d{1,8}(\.\d{1,2})?$/.test(v) ? Number(v) : 0; };
+    const note = () => $("estNote").value.trim();
     let written = "";
-    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", price()); }; // keeps a message staff changed
+    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", price(), note()); }; // keeps a message staff changed
     fill(); written = $("sheetText").value;
-    $("estPrice").oninput = () => { fill(); clearMsg("sheetMsg"); };
+    $("estPrice").oninput = $("estNote").oninput = () => { fill(); clearMsg("sheetMsg"); };
     const go = async send => {
       if (saving) return;
       const cost = price(), text = $("sheetText").value;
       if (!cost) { sheetMsg("Please enter the price in numbers, like 1500."); $("estPrice").focus(); return; }
       if (send && text !== written && !text.replace(/,/g, "").includes(String(cost))) { sheetMsg(`Your message does not have the price ${rupees(cost)}. Please check it.`); $("sheetText").closest("details").open = true; return; }
+      if (send && text !== written && !text.includes(note())) { sheetMsg("You changed the message, so it does not have the full description. Please add it there."); $("sheetText").closest("details").open = true; return; }
       const tab = send ? holdTab() : null;
-      if (!current || cost !== old) {
+      if (!current || cost !== old || note() !== oldNote) {
         sheetBusy(true);
-        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost }); }
+        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost, note: note() }); }
         catch (err) { if (tab) tab.close(); sheetBusy(false); sheetMsg("Estimate not saved: " + err.message); return; }
         sheetBusy(false);
       }
@@ -466,7 +472,7 @@
     };
     sheetBtn("send").onclick = () => go(true);
     sheetBtn("save").onclick = () => go(false);
-    beforeClose = null;
+    beforeClose = () => note() === oldNote || confirm("Close without saving? The description will be lost.");
   }
   function messageSheet(e, i, status) {
     const m = e.machines[i], change = status !== m.status;
