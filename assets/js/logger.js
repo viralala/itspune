@@ -5,7 +5,6 @@
   const ACCESSORIES = ["Power cable", "Adapter/Charger", "USB/HDMI cable", "Toner/Cartridge", "Drum unit", "Ink bottles", "Paper tray", "Battery", "Mouse", "Keyboard", "Bag/Cover"];
   const TYPES = ["Printer", "Plotter", "Scanner", "Laptop", "Desktop", "Other"];
   const STATUSES = ["Received", "In Progress", "Ready", "Delivered"];
-  const STATUS_CLASS = { "Received": "s-received", "In Progress": "s-repairing", "Ready": "s-ready", "Delivered": "s-delivered" };
   const NEW_TITLE = "नवीन नोंद / New Inward Entry";
 
   const cfg = window.ITS_CONFIG;
@@ -22,7 +21,7 @@
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const makeModel = m => [m.make, m.model].filter(Boolean).join(" ");
   const machineName = m => [m.type, makeModel(m)].filter(Boolean).join(" — ");
-  const badge = s => `<span class="badge ${STATUS_CLASS[s] || ""}">${esc(s)}</span>`;
+  const statusTag = s => `<span class="status">${esc(s)}</span>`;
 
   /* ---------- Storage ----------
      The lists are kept in memory for search and rendering; every change is written to Supabase first. */
@@ -78,11 +77,6 @@
   }
 
   /* ---------- UI helpers ---------- */
-  function showTab(name) {
-    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
-    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "tab-" + name));
-    window.scrollTo({ top: 0 });
-  }
   function showMsg(id, text, ok) { const el = $(id); el.textContent = text; el.className = "msg " + (ok ? "ok" : "err"); }
   function clearMsg(id) { $(id).className = "msg"; $(id).textContent = ""; }
   let toastTimer;
@@ -143,11 +137,11 @@
 
   function sendButtons(e, label) {
     const n = normalizeNumber(e.mobile);
-    let html = '<div class="row-btns">';
-    if (n) html += `<button type="button" class="btn btn-wa" data-act="wa" data-id="${e.id}">${label}</button>`;
-    html += `<a class="btn btn-ghost" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">SMS पाठवा / Send SMS</a>`;
-    if (e.email) html += `<a class="btn btn-ghost" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Email पाठवा / Send Email</a>`;
-    html += `<button type="button" class="btn btn-ghost" data-act="copy" data-id="${e.id}">पावती कॉपी करा / Copy Receipt</button></div>`;
+    let html = "";
+    if (n) html += `<button type="button" class="wa" data-act="wa" data-id="${e.id}">${label}</button>`;
+    html += `<a class="btn sms" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">SMS पाठवा / Send SMS</a>`;
+    if (e.email) html += `<a class="btn mail" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Email पाठवा / Send Email</a>`;
+    html += `<button type="button" class="ghost" data-act="copy" data-id="${e.id}">पावती कॉपी करा / Copy Receipt</button>`;
     return html;
   }
   function copyReceipt(id) {
@@ -167,30 +161,22 @@
   const options = (list, selected) => list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
   function machineHTML(m) {
     return `
-      <div class="machine-head"><h3 class="mTitle"></h3>
-        <div class="machine-tools">
-          <button type="button" class="btn btn-ghost btn-sm" data-m="copy">कॉपी करा / Copy Machine</button>
-          <button type="button" class="btn btn-danger btn-sm" data-m="remove">काढा / Remove</button>
-        </div>
-      </div>
-      <div class="two">
-        <label class="field"><span>प्रकार / Machine type</span><select class="mType">${options(TYPES, m.type)}</select></label>
-        <label class="field"><span>कंपनी / Make</span><input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
-        <label class="field"><span>मॉडेल / Model no.</span><input class="mModel" value="${esc(m.model)}"></label>
-        <label class="field"><span>अनुक्रमांक / Serial no.</span><input class="mSerial" value="${esc(m.serial)}"></label>
-      </div>
-      <label class="field"><span>बिघाड / Problem in machine *</span><textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
-      <div class="two">
-        <label class="field"><span>सोबत दिलेल्या वस्तू / Accessories given with machine</span><select class="mAccSel"><option value="">— वस्तू निवडा / Select accessory —</option>${options(ACCESSORIES)}</select></label>
-        <div class="field"><span>इतर वस्तू / Other accessory</span><div class="acc-other"><input class="mAccOther" aria-label="Other accessory"><button type="button" class="btn btn-ghost" data-m="addAcc">जोडा / Add</button></div></div>
-      </div>
-      <div class="chips accChips"></div>
-      <label class="field"><span>स्थिती / Status</span><select class="mStatus">${options(STATUSES, m.status)}</select></label>`;
+      <h3 class="mTitle"></h3>
+      <label>प्रकार / Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
+      <label>कंपनी / Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
+      <label>मॉडेल / Model no.<input class="mModel" value="${esc(m.model)}"></label>
+      <label>अनुक्रमांक / Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
+      <label>बिघाड / Problem in machine *<textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
+      <label>सोबत दिलेल्या वस्तू / Accessories given with machine<select class="mAccSel"><option value="">— वस्तू निवडा / Select accessory —</option>${options(ACCESSORIES)}</select></label>
+      <div class="accChips"></div>
+      <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="इतर वस्तू / Other accessory"><button type="button" class="ghost smallbtn" data-m="addAcc">जोडा / Add</button></div>
+      <label>स्थिती / Status<select class="mStatus">${options(STATUSES, m.status)}</select></label>
+      <button type="button" class="ghost smallbtn" data-m="copy">कॉपी करा / Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">काढा / Remove</button>`;
   }
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
   function setAcc(box, acc) {
     box.dataset.acc = JSON.stringify(acc);
-    box.querySelector(".accChips").innerHTML = acc.map((a, i) => `<button type="button" class="chip on" data-m="delAcc" data-i="${i}" aria-label="Remove ${esc(a)}">${esc(a)} ×</button>`).join("");
+    box.querySelector(".accChips").innerHTML = acc.map((a, i) => `<span class="chip">${esc(a)}<button type="button" data-m="delAcc" data-i="${i}" aria-label="Remove ${esc(a)}">×</button></span>`).join("");
   }
   function addAcc(box, value) { const acc = getAcc(box); if (value && !acc.includes(value)) acc.push(value); setAcc(box, acc); }
   const machineBoxes = () => [...document.querySelectorAll(".machine")];
@@ -198,7 +184,7 @@
   function addMachine(data) {
     const m = { type: "Printer", make: "", model: "", serial: "", problem: "", accessories: [], status: "Received", ...data };
     const box = document.createElement("div");
-    box.className = "card machine";
+    box.className = "machine";
     box.innerHTML = machineHTML(m);
     $("machines").appendChild(box);
     setAcc(box, m.accessories || []);
@@ -269,6 +255,7 @@
     entryList = [entry, ...entryList.filter(e => e.id !== entry.id)].sort((a, b) => b.job_no - a.job_no);
     resetForm(); // clear the form so a second tap can't save the same job twice
     renderEntries();
+    showMsg("formMsg", "Save झाले / Saved: " + entry.jobNo, true);
     showAfterSave(entry);
     if (sendWhatsApp) openWhatsApp(entry, tab);
   }
@@ -278,13 +265,13 @@
     $("entryForm").classList.toggle("is-saving", on);
   }
   function showAfterSave(e) {
-    $("afterSave").innerHTML = `<div class="card saved">
-      <h3>Save झाले / Saved ✓ ${esc(e.jobNo)}</h3>
+    $("afterSave").innerHTML = `<div class="card saved" data-entry="${e.id}">
+      <h3>पावती पाठवा / Send Receipt — ${esc(e.jobNo)}</h3>
       <pre>${esc(receiptText(e))}</pre>
       ${sendButtons(e, "Open WhatsApp — Send Receipt")}
-      <p class="tiny">WhatsApp उघडले नाही? / WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
+      <p class="small">WhatsApp उघडले नाही? / WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
     </div>`;
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    $("formMsg").scrollIntoView({ behavior: "smooth" });
   }
   function resetForm() {
     editingId = null; editingVersion = null; newId = crypto.randomUUID();
@@ -303,14 +290,16 @@
     $("machines").innerHTML = ""; e.machines.forEach(m => addMachine(m));
     $("formTitle").textContent = "नोंद बदला / Edit Entry — " + e.jobNo;
     $("cancelEdit").hidden = false;
-    showTab("new");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   async function deleteEntry(id) {
     if (saving || !confirm("ही नोंद कायमची काढायची का? / Delete this entry permanently?")) return;
     try { check(await sb.from("entries").delete().eq("id", id)); }
     catch (err) { toast("Delete झाले नाही / Not deleted: " + err.message); return; }
     entryList = entryList.filter(e => e.id !== id);
-    resetForm(); // the form or the saved receipt may still show the deleted entry
+    // The form or the saved receipt may still show the deleted entry. Leave any other entry being typed alone.
+    if (editingId === id) resetForm();
+    else if ($("afterSave").querySelector(`[data-entry="${id}"]`)) { $("afterSave").innerHTML = ""; clearMsg("formMsg"); }
     renderEntries();
   }
 
@@ -323,7 +312,7 @@
     return "Received";
   }
   function renderEntries() {
-    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="chip${filterStatus === s ? " on" : ""}" data-status="${s}">${s}</button>`).join("");
+    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="${filterStatus === s ? "on" : ""}" data-status="${s}">${s}</button>`).join("");
     const q = $("entrySearch").value.trim().toLowerCase(), list = entries();
     $("entryCount").textContent = list.length;
     const shown = list.filter(e => {
@@ -331,21 +320,18 @@
       return !q || [e.jobNo, e.name, e.mobile, ...e.machines.flatMap(m => [m.type, m.make, m.model, m.serial])].join(" ").toLowerCase().includes(q);
     });
     $("entryList").innerHTML = shown.length ? shown.map(e => `
-      <article class="card entry">
-        <div class="entry-head"><div><small>${esc(e.jobNo)}</small><h3>${esc(e.name)}</h3></div>${badge(entryStatus(e))}</div>
-        <p class="muted">${esc(e.mobile)} · ${esc(e.date)} · ${e.machines.length} machine(s)</p>
+      <article class="entry">
+        <span class="badge">${esc(e.jobNo)}</span> <b>${esc(e.name)}</b> ${statusTag(entryStatus(e))}
+        <div class="small">${esc(e.mobile)} · ${esc(e.date)} · ${e.machines.length} machine(s)</div>
         ${e.machines.map((m, i) => `<div class="entry-machine">
-          <div class="entry-head"><b>${i + 1}. ${esc(machineName(m))}</b>${badge(m.status)}</div>
-          ${m.serial ? `<small>Serial: ${esc(m.serial)}</small>` : ""}
-          <p>${esc(m.problem)}</p>
-          ${m.accessories && m.accessories.length ? `<small>Accessories: ${esc(m.accessories.join(", "))}</small>` : ""}
+          <b>${i + 1}. ${esc(machineName(m))}</b> ${statusTag(m.status)}
+          ${m.serial ? `<div class="small">Serial: ${esc(m.serial)}</div>` : ""}
+          <div>${esc(m.problem)}</div>
+          ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
         ${sendButtons(e, "पुन्हा WhatsApp वर पाठवा / Send Again on WhatsApp")}
-        <div class="row-btns">
-          <button type="button" class="btn btn-outline btn-sm" data-act="edit" data-id="${e.id}">बदला / Edit</button>
-          <button type="button" class="btn btn-danger btn-sm" data-act="delete" data-id="${e.id}">काढा / Delete</button>
-        </div>
-      </article>`).join("") : '<p class="empty">नोंदी नाहीत / No entries found.</p>';
+        <button type="button" class="ghost smallbtn" data-act="edit" data-id="${e.id}">बदला / Edit</button><button type="button" class="danger smallbtn" data-act="delete" data-id="${e.id}">काढा / Delete</button>
+      </article>`).join("") : '<p class="small">नोंदी नाहीत / No entries found.</p>';
   }
 
   /* ---------- Contacts ---------- */
@@ -409,7 +395,7 @@
       if (seen.has(k) || !(c.name.toLowerCase().includes(q) || (digits && c.mobile.replace(/\D/g, "").includes(digits)))) return false;
       seen.add(k); return true;
     }).slice(0, 8);
-    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="hit" data-hit="${i}"><b>${esc(c.name)}</b><small>${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</small></button>`).join("");
+    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`).join("");
   });
   $("searchResults").addEventListener("click", ev => {
     const btn = ev.target.closest("[data-hit]"); if (!btn) return;
@@ -419,7 +405,6 @@
   });
 
   /* ---------- Wiring ---------- */
-  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => showTab(t.dataset.tab)));
   document.addEventListener("click", ev => {
     const btn = ev.target.closest("[data-act]"); if (!btn) return;
     const id = btn.dataset.id;
@@ -440,7 +425,10 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("appView").hidden) refresh().catch(() => {}); });
 
   /* ---------- Sign in ---------- */
-  const show = id => ["bootView", "authView", "appView"].forEach(v => { $(v).hidden = v !== id; });
+  const show = id => {
+    ["bootView", "authView", "appView"].forEach(v => { $(v).hidden = v !== id; });
+    $("signOut").hidden = id !== "appView";
+  };
   async function start() {
     show("bootView");
     try {

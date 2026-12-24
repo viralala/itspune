@@ -23,9 +23,11 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 ## Device logger: how it works
 `/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). Staff sign in with the shop login (Supabase dashboard → Authentication → Users).
 
-1. **New Entry**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
-2. **Entries**: search, filter by status, resend, edit, delete.
-3. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
+Everything is on one page, top to bottom:
+
+1. **New Inward Entry**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
+2. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
+3. **Entries**: search, filter by status, resend, edit, delete.
 
 WhatsApp opens the customer's chat with the receipt typed: the app (`whatsapp://`) on phones, WhatsApp Web on computers.
 

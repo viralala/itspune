@@ -3,110 +3,76 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Service Inward Entry | I T Solutions</title>
+  <title>I T Solutions — Service Inward Entry</title>
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#0b5cad">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="IT Solutions">
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css">
-  <link rel="stylesheet" href="assets/css/logger.css?v=3">
+  <link rel="stylesheet" href="assets/css/logger.css?v=4">
 </head>
-<body class="app">
-<div class="boot" id="bootView"><div><span></span>Loading…</div></div>
-
-<section class="auth" id="authView" hidden>
-  <div class="auth-card">
-    <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg>IT Solutions</a>
-    <h1>Service Inward Entry</h1>
-    <p class="muted">Staff only. Sign in with the shop login.</p>
-    <form id="authForm">
-      <div class="field"><label for="aEmail">ईमेल / Email</label><input id="aEmail" type="email" autocomplete="username" required></div>
-      <div class="field"><label for="aPass">पासवर्ड / Password</label><input id="aPass" type="password" autocomplete="current-password" required></div>
-      <div id="authMsg" class="msg" role="status"></div>
-      <button class="btn btn-dark btn-lg" id="authBtn" type="submit">Sign in</button>
-    </form>
-  </div>
-</section>
-
-<div id="appView" hidden>
-<header class="app-top">
-  <div class="app-top-in">
-    <a href="index.html" class="logo"><svg class="logo-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg><span>IT Solutions <small>Service Inward Entry</small></span></a>
-    <nav class="tabs" aria-label="Logger sections">
-      <button type="button" class="tab on" data-tab="new">＋ New Entry</button>
-      <button type="button" class="tab" data-tab="list">Entries (<span id="entryCount">0</span>)</button>
-      <button type="button" class="tab" data-tab="contacts">Contacts (<span id="contactCount">0</span>)</button>
-    </nav>
-    <button type="button" class="btn btn-ghost btn-sm signout" id="signOut">Sign out</button>
-  </div>
+<body>
+<header>
+  <div><h1>I T Solutions</h1><p>Service Inward Entry · Somwar Peth, Pune · 98223 31168 · Mon–Sat 10 AM–7 PM</p></div>
+  <button type="button" id="signOut" hidden>Sign out</button>
 </header>
 
-<main class="app-main">
-  <!-- NEW / EDIT ENTRY -->
-  <section class="panel on" id="tab-new">
-    <div class="panel-head">
-      <div><h2 id="formTitle">नवीन नोंद / New Inward Entry</h2><p class="muted">Somwar Peth, Pune · 98223 31168 · Mon–Sat 10 AM–7 PM</p></div>
-    </div>
-    <div id="afterSave" aria-live="polite"></div>
-    <form id="entryForm" autocomplete="off" novalidate>
-      <div class="card">
-        <h3>ग्राहक / Customer</h3>
-        <div class="field">
-          <label for="contactSearch">ग्राहक शोधा / Search saved contact or old customer (name / mobile)</label>
-          <input id="contactSearch" type="search" placeholder="नाव किंवा मोबाईल / Type name or mobile">
-          <div id="searchResults" class="hits"></div>
-        </div>
-        <div class="two">
-          <div class="field"><label for="custName">ग्राहकाचे नाव / Customer name *</label><input id="custName"></div>
-          <div class="field"><label for="custMobile">मोबाईल / Mobile no. *</label><input id="custMobile" type="tel" inputmode="tel" placeholder="10-digit mobile"></div>
-          <div class="field"><label for="custAddress">पत्ता / Address</label><textarea id="custAddress" rows="2"></textarea></div>
-          <div class="field"><label for="custEmail">ईमेल / Email id</label><input id="custEmail" type="email"></div>
-        </div>
-      </div>
+<main id="bootView"><p class="small center">Loading…</p></main>
 
-      <div id="machines"></div>
-      <button type="button" class="add-machine" id="addMachineBtn">+ आणखी मशीन जोडा / Add Another Machine</button>
-
-      <div id="formMsg" class="msg" role="status"></div>
-      <div class="row-btns end">
-        <button type="button" class="btn btn-ghost btn-lg" id="cancelEdit" hidden>Edit रद्द करा / Cancel Edit</button>
-        <button type="button" class="btn btn-dark btn-lg" id="saveOnly">फक्त Save करा / Save Only</button>
-        <button type="button" class="btn btn-wa btn-lg" id="saveSend">Save &amp; Send on WhatsApp</button>
-      </div>
+<main id="authView" hidden>
+  <section class="card">
+    <h2>Staff sign in</h2>
+    <p class="small">Staff only. Sign in with the shop login.</p>
+    <form id="authForm">
+      <label for="aEmail">ईमेल / Email</label><input id="aEmail" type="email" autocomplete="username" required>
+      <label for="aPass">पासवर्ड / Password</label><input id="aPass" type="password" autocomplete="current-password" required>
+      <div id="authMsg" class="msg" role="status"></div>
+      <button class="primary" id="authBtn" type="submit">Sign in</button>
     </form>
   </section>
-
-  <!-- ENTRIES -->
-  <section class="panel" id="tab-list">
-    <div class="panel-head"><div><h2>नोंदी / Entries</h2></div></div>
-    <input id="entrySearch" class="search" type="search" aria-label="Search entries" placeholder="नाव, मोबाईल, मॉडेल, अनुक्रमांक, काम क्रमांक / Search name, mobile, model, serial, job no">
-    <div class="chips filters" id="filters"></div>
-    <div id="entryList" class="entries"></div>
-  </section>
-
-  <!-- CONTACTS -->
-  <section class="panel" id="tab-contacts">
-    <div class="panel-head"><div><h2>संपर्क / Contacts</h2></div></div>
-    <div class="card">
-      <h3>संपर्क आयात करा / Import Contacts</h3>
-      <p class="muted">iPhone वरून निर्यात केलेली .vcf किंवा .csv फाइल निवडा. मोबाईल क्रमांकावरून डुप्लिकेट टाळले जातील.<br>Import a .vcf/.csv contacts file. Duplicates are avoided by mobile number.</p>
-      <input id="contactFile" class="file" type="file" aria-label="Contacts file" accept=".vcf,.csv,text/vcard,text/csv">
-      <button type="button" class="btn btn-dark" id="importBtn">संपर्क आयात करा / Import Contacts</button>
-      <div id="contactMsg" class="msg" role="status"></div>
-    </div>
-  </section>
-
-  <p class="tiny foot-note">माहिती ऑनलाइन सेव्ह होते / Saved online. Sign in on any phone or computer to see the same list.</p>
 </main>
-</div>
+
+<main id="appView" hidden>
+  <section class="card">
+    <h2 id="formTitle">नवीन नोंद / New Inward Entry</h2>
+    <form id="entryForm" autocomplete="off" novalidate>
+      <label for="contactSearch">ग्राहक शोधा / Search saved contact or old customer (name / mobile)</label>
+      <input id="contactSearch" placeholder="नाव किंवा मोबाईल / Type name or mobile">
+      <div id="searchResults"></div>
+      <label for="custName">ग्राहकाचे नाव / Customer name *</label><input id="custName">
+      <label for="custMobile">मोबाईल / Mobile no. *</label><input id="custMobile" type="tel" inputmode="tel" placeholder="10-digit mobile">
+      <label for="custAddress">पत्ता / Address</label><textarea id="custAddress" rows="2"></textarea>
+      <label for="custEmail">ईमेल / Email id</label><input id="custEmail" type="email">
+      <div id="machines"></div>
+      <button type="button" class="ghost" id="addMachineBtn">+ आणखी मशीन जोडा / Add Another Machine</button>
+      <div id="formMsg" class="msg" role="status"></div>
+      <button type="button" class="wa" id="saveSend">Save &amp; Send on WhatsApp</button>
+      <button type="button" class="primary" id="saveOnly">फक्त Save करा / Save Only</button>
+      <button type="button" class="ghost" id="cancelEdit" hidden>Edit रद्द करा / Cancel Edit</button>
+    </form>
+    <div id="afterSave"></div>
+  </section>
+
+  <section class="card">
+    <h2>संपर्क / Contacts (<span id="contactCount">0</span>)</h2>
+    <p class="small">iPhone वरून निर्यात केलेली .vcf किंवा .csv फाइल निवडा. मोबाईल क्रमांकावरून डुप्लिकेट टाळले जातील.<br>Import a .vcf/.csv contacts file. Duplicates are avoided by mobile number.</p>
+    <input id="contactFile" type="file" aria-label="Contacts file" accept=".vcf,.csv,text/vcard,text/csv">
+    <button type="button" class="primary" id="importBtn">संपर्क आयात करा / Import Contacts</button>
+    <div id="contactMsg" class="msg" role="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>नोंदी / Entries (<span id="entryCount">0</span>)</h2>
+    <input id="entrySearch" aria-label="Search entries" placeholder="नाव, मोबाईल, मॉडेल, अनुक्रमांक, काम क्रमांक / Search name, mobile, model, serial, job no">
+    <div class="filters" id="filters"></div>
+    <div id="entryList"></div>
+  </section>
+  <p class="small center">माहिती ऑनलाइन सेव्ह होते / Saved online. Sign in on any phone or computer to see the same list.</p>
+</main>
 
 <div class="toast" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="assets/js/config.js?v=3"></script>
-<script src="assets/js/logger.js?v=3"></script>
+<script src="assets/js/logger.js?v=4"></script>
 </body>
 </html>
