@@ -433,10 +433,10 @@
     const m = e.machines[i], change = status !== m.status;
     openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>${change ? "Change to" : "Status:"} ${esc(status)}</h2>
       <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}</p>
-      <label>Message to customer<textarea id="sheetText" rows="9">${esc(statusText(e, [m], status))}</textarea></label>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      <button type="button" class="wa" data-s-act="send">${change ? "Save &amp; Send on WhatsApp" : "Send on WhatsApp"}</button>
       ${change ? '<button type="button" class="primary" data-s-act="save">Save Only</button>' : ""}
+      <button type="button" class="wa" data-s-act="send">${change ? "Save &amp; Send on WhatsApp" : "Send on WhatsApp"}</button>
+      <details><summary>See or change the message</summary><textarea id="sheetText" rows="9" aria-label="Message to customer">${esc(statusText(e, [m], status))}</textarea></details>
       <button type="button" class="ghost" data-s-act="close">${change ? "Cancel" : "Close"}</button>`);
     const go = async send => {
       if (saving) return;
@@ -471,8 +471,8 @@
       <canvas id="dSign" class="sign" role="img" aria-label="Signature box. Sign here with a finger."></canvas>
       <button type="button" class="ghost smallbtn" data-s-act="clear">Clear Signature</button>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
       <button type="button" class="primary" data-s-act="save">Save Only</button>
+      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
       <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
     const pad = window.ITSDelivery.signaturePad($("dSign"));
     let photo = Promise.resolve(""), hasPhoto = false;
