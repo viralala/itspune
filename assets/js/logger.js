@@ -183,6 +183,10 @@
   function machineHTML(m) {
     return `
       <h3 class="mTitle"></h3>
+      <div class="legend">Fill from a photo of the machine's label</div>
+      <div class="row pair"><button type="button" class="outline" data-m="camera">Take Photo</button><button type="button" class="outline" data-m="gallery">Choose Photo</button></div>
+      <input type="file" class="mCamera" accept="image/*" capture="environment" hidden><input type="file" class="mGallery" accept="image/*" hidden>
+      <div class="mPhoto" role="status"></div>
       <label>Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
       <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
       <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
@@ -226,6 +230,8 @@
     } else if (btn.dataset.m === "remove") {
       if (machineBoxes().length <= 1) { toast("At least one machine is needed."); return; }
       box.remove(); renumber();
+    } else if (btn.dataset.m === "camera" || btn.dataset.m === "gallery") {
+      box.querySelector(btn.dataset.m === "camera" ? ".mCamera" : ".mGallery").click();
     } else if (btn.dataset.m === "addAcc") {
       const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
     } else if (btn.dataset.m === "acc") {
@@ -234,6 +240,33 @@
       [...box.querySelectorAll("[data-v]")].find(b => b.dataset.v === v)?.focus({ preventScroll: true });
     }
   });
+  $("machines").addEventListener("change", ev => {
+    if (!ev.target.matches(".mCamera, .mGallery") || !ev.target.files[0]) return;
+    const file = ev.target.files[0]; ev.target.value = ""; // lets the same photo be picked again
+    readPhoto(ev.target.closest(".machine"), file);
+  });
+  let readingPhoto = false;
+  async function readPhoto(box, file) {
+    if (readingPhoto) { toast("Please wait, another photo is being read."); return; }
+    readingPhoto = true;
+    const out = box.querySelector(".mPhoto"), url = URL.createObjectURL(file);
+    // The photo stays on screen so the serial number can be compared with it. It is not uploaded or saved.
+    out.innerHTML = `<img src="${url}" alt="Photo of the machine label"><div class="msg info">Getting the photo reader ready…</div>`;
+    const img = out.querySelector("img"), msg = out.querySelector(".msg");
+    img.onload = img.onerror = () => URL.revokeObjectURL(url);
+    try {
+      const found = await window.ITSNameplate.read(file, text => { msg.textContent = text; });
+      const filled = [["type", ".mType", "Type"], ["make", ".mMake", "Make"], ["model", ".mModel", "Model"], ["serial", ".mSerial", "Serial no."]].filter(([key, sel]) => {
+        if (found[key]) box.querySelector(sel).value = found[key];
+        return found[key];
+      }).map(([key, , label]) => label + ": " + found[key]);
+      msg.className = "msg " + (filled.length ? "ok" : "err");
+      msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + ". Please check every letter and number with the photo."
+        : "Could not find the details. Take the photo closer, straight and in good light, or type them below.";
+      if (found.text) out.insertAdjacentHTML("beforeend", `<details><summary>Show all text in the photo</summary><pre>${esc(found.text)}</pre></details>`);
+    } catch (err) { msg.className = "msg err"; msg.textContent = err.message || "The photo could not be read. Please try again."; }
+    finally { readingPhoto = false; }
+  }
   $("machines").addEventListener("keydown", ev => {
     if (ev.key !== "Enter" || !ev.target.matches(".mAccOther")) return;
     ev.preventDefault(); addAcc(ev.target.closest(".machine"), ev.target.value.trim()); ev.target.value = "";
@@ -299,7 +332,7 @@
   function resetForm() {
     editingId = null; editingVersion = null; newId = crypto.randomUUID();
     ["custName", "custMobile", "custAddress", "custEmail", "contactSearch"].forEach(id => { $(id).value = ""; });
-    $("searchResults").innerHTML = ""; $("machines").innerHTML = ""; $("afterSave").innerHTML = "";
+    browsing = false; $("searchResults").innerHTML = ""; $("searchResults").classList.remove("browse"); $("machines").innerHTML = ""; $("afterSave").innerHTML = "";
     $("entryForm").hidden = false;
     addMachine();
     clearMsg("formMsg");
@@ -452,20 +485,44 @@
   }
   function updateContactCount() { $("contactCount").textContent = contacts().length; }
 
-  $("contactSearch").addEventListener("input", function () {
-    const q = this.value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), seen = new Set();
-    hits = q.length < 2 ? [] : [...contacts(), ...entries()].filter(c => {
+  let browsing = false; // showing the whole saved list, opened with "Choose from Contacts"
+  function renderHits() {
+    const q = $("contactSearch").value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), seen = new Set();
+    const all = q.length < 2 && !browsing ? [] : [...contacts(), ...entries()].filter(c => {
       const k = last10(c.mobile);
-      if (seen.has(k) || !(c.name.toLowerCase().includes(q) || (digits && c.mobile.replace(/\D/g, "").includes(digits)))) return false;
+      if (seen.has(k) || (q && !(c.name.toLowerCase().includes(q) || (digits && c.mobile.replace(/\D/g, "").includes(digits))))) return false;
       seen.add(k); return true;
-    }).slice(0, 8);
-    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`).join("");
-  });
-  $("searchResults").addEventListener("click", ev => {
-    const btn = ev.target.closest("[data-hit]"); if (!btn) return;
-    const c = hits[Number(btn.dataset.hit)];
+    });
+    if (browsing) all.sort((a, b) => a.name.localeCompare(b.name));
+    hits = all.slice(0, browsing ? 100 : 8);
+    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`).join("")
+      + (browsing && all.length > hits.length ? '<p class="small">Type a name above to see more.</p>' : "")
+      + (browsing && !all.length ? (q ? '<p class="small">No matching contact.</p>' : '<p class="msg info">No saved contacts yet. This phone or browser does not let a website open its contact list, so import your contacts once and they will show here.</p><button type="button" class="outline" data-act="contacts">Import Contacts</button>') : "");
+    $("searchResults").classList.toggle("browse", browsing && hits.length > 0);
+  }
+  function fillCustomer(c) {
     $("custName").value = c.name; $("custMobile").value = c.mobile; $("custEmail").value = c.email || ""; $("custAddress").value = c.address || "";
-    $("searchResults").innerHTML = ""; $("contactSearch").value = c.name;
+    browsing = false; $("contactSearch").value = c.name; $("searchResults").innerHTML = ""; $("searchResults").classList.remove("browse");
+  }
+  // Android Chrome can open the phone's own contact list. iPhone and computers can't, so they get the saved list.
+  async function chooseContact() {
+    if (!(navigator.contacts && navigator.contacts.select)) { browsing = !browsing; $("contactSearch").value = ""; renderHits(); return; }
+    try {
+      const can = await navigator.contacts.getProperties();
+      const [c] = await navigator.contacts.select(["name", "tel", "email", "address"].filter(p => can.includes(p)));
+      if (!c) return; // closed without choosing
+      const tels = (c.tel || []).map(t => t.replace(/[^\d+]/g, "")), a = (c.address || [])[0];
+      fillCustomer({
+        name: ((c.name || [])[0] || "").trim(), mobile: tels.find(normalizeNumber) || tels[0] || "", email: (c.email || [])[0] || "",
+        address: a ? [...(a.addressLine || []), a.city, a.region, a.postalCode].filter(Boolean).join(", ") : ""
+      });
+      if (!tels.length) toast("This contact has no phone number. Please type it.");
+    } catch (err) { toast("Could not open contacts: " + err.message); }
+  }
+  $("pickContact").addEventListener("click", chooseContact);
+  $("contactSearch").addEventListener("input", renderHits);
+  $("searchResults").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-hit]"); if (btn) fillCustomer(hits[Number(btn.dataset.hit)]);
   });
 
   /* ---------- Wiring ---------- */
@@ -475,6 +532,7 @@
     if (btn.dataset.act === "wa") { const e = findEntry(id); if (e) openWhatsApp(e); }
     else if (btn.dataset.act === "status") setStatus(id, Number(btn.dataset.i), btn.dataset.s);
     else if (btn.dataset.act === "new") showTab("new");
+    else if (btn.dataset.act === "contacts") showTab("contacts");
     else if (btn.dataset.act === "copy") copyReceipt(id);
     else if (btn.dataset.act === "edit") editEntry(id);
     else if (btn.dataset.act === "delete") deleteEntry(id);

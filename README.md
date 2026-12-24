@@ -25,7 +25,7 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 
 Four tabs, with large text and buttons for easy reading:
 
-1. **New**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
+1. **New**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. *Choose from Contacts* opens the phone's contact list on Android Chrome; elsewhere (iPhone, computers) browsers do not allow that, so it lists the saved contacts. *Take Photo* / *Choose Photo* reads the machine label (`assets/js/nameplate.js`, Tesseract, on the device; photos are not uploaded or stored). Job numbers run ITS-0001, ITS-0002, …
 2. **Status**: the status log. One card per machine with its current status, the date of each change, and buttons to change it.
 3. **Entries**: search, filter by status, resend, edit, delete.
 4. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
