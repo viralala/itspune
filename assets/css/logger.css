@@ -1,22 +1,22 @@
 /* Service Inward Entry — staff app. Self-contained: does not use style.css. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { font-family: -apple-system, system-ui, "Segoe UI", sans-serif; margin: 0; background: #f4f6f8; color: #17202a; }
+body { font-family: -apple-system, system-ui, "Segoe UI", sans-serif; margin: 0; background: #f4f6f8; color: #17202a; font-size: 19px; line-height: 1.4; }
 header { background: #0b5cad; color: #fff; padding: 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-header h1 { font-size: 21px; margin: 0; }
-header p { margin: 4px 0 0; opacity: .92; font-size: 13px; }
-header button { flex: none; width: auto; margin: 0; padding: 9px 13px; font-size: 14px; background: #ffffff26; color: #fff; }
+header h1 { font-size: 27px; margin: 0; }
+header p { margin: 4px 0 0; opacity: .92; font-size: 17px; }
+header button { flex: none; width: auto; margin: 0; padding: 9px 13px; font-size: 18px; background: #ffffff26; color: #fff; }
 main { max-width: 760px; margin: auto; padding: 14px; }
 .card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 5px #0002; }
-h2 { margin: 4px 0 8px; font-size: 19px; }
-h3 { margin: 6px 0; font-size: 16px; }
-.small { font-size: 13px; color: #64748b; }
+h2 { margin: 4px 0 8px; font-size: 24px; }
+h3 { margin: 6px 0; font-size: 21px; }
+.small { font-size: 17px; color: #64748b; }
 .center { text-align: center; }
 
 /* ---------- controls ---------- */
-label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 5px; }
-input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 16px; background: #fff; color: #17202a; }
-button, .btn { display: block; width: 100%; padding: 14px; border: 0; border-radius: 10px; font: inherit; font-size: 16px; font-weight: 700; text-align: center; text-decoration: none; margin-top: 10px; cursor: pointer; }
+label { display: block; font-weight: 600; font-size: 18px; margin: 12px 0 5px; }
+input, select, textarea { width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 20px; background: #fff; color: #17202a; }
+button, .btn { display: block; width: 100%; padding: 14px; border: 0; border-radius: 10px; font: inherit; font-size: 20px; font-weight: 700; text-align: center; text-decoration: none; margin-top: 10px; cursor: pointer; }
 :focus-visible { outline: 3px solid #7db4ea; outline-offset: 1px; }
 .primary { background: #0b5cad; color: #fff; }
 .wa { background: #1faa55; color: #fff; }
@@ -25,16 +25,16 @@ button, .btn { display: block; width: 100%; padding: 14px; border: 0; border-rad
 label > input, label > select, label > textarea { font-weight: 400; margin-top: 5px; }
 .ghost { background: #e8eef5; color: #17365d; }
 .danger { background: #fee2e2; color: #991b1b; }
-.smallbtn { width: auto; display: inline-block; padding: 9px 13px; font-size: 14px; margin: 6px 6px 0 0; }
-.row { display: flex; gap: 8px; margin-top: 8px; }
-.row input { flex: 1; min-width: 0; }
+.smallbtn { width: auto; display: inline-block; padding: 9px 13px; font-size: 18px; margin: 6px 6px 0 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.row input { flex: 1 1 250px; min-width: 0; }
 .row .smallbtn { margin: 0; }
 .is-saving { opacity: .6; pointer-events: none; }
 
 /* ---------- form ---------- */
 .machine { border: 2px solid #dbe7f3; border-radius: 12px; padding: 13px; margin-top: 14px; background: #fbfdff; }
-.chip { display: inline-block; background: #e0ecf8; border-radius: 20px; padding: 6px 10px; margin: 4px 4px 0 0; font-size: 14px; }
-.chip button { display: inline; width: auto; margin: 0 0 0 2px; padding: 2px 6px; background: none; color: #991b1b; font-size: 15px; }
+.chip { display: inline-block; background: #e0ecf8; border-radius: 20px; padding: 6px 10px; margin: 4px 4px 0 0; font-size: 18px; }
+.chip button { display: inline; width: auto; margin: 0 0 0 4px; padding: 4px 10px; background: none; color: #991b1b; font-size: 22px; }
 .result { text-align: left; font-weight: 400; border: 1px solid #e2e8f0; border-radius: 9px; padding: 10px; margin-top: 7px; background: #fff; color: inherit; }
 .result:hover, .result:active { background: #eef6ff; }
 .result .small { display: block; }
@@ -42,17 +42,17 @@ label > input, label > select, label > textarea { font-weight: 400; margin-top: 
 .msg.ok { display: block; background: #dcfce7; color: #166534; }
 .msg.err { display: block; background: #fee2e2; color: #991b1b; }
 .saved { background: #f0fdf4; margin: 14px 0 0; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8fafc; padding: 12px; border-radius: 9px; font-family: inherit; font-size: 14px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8fafc; padding: 12px; border-radius: 9px; font-family: inherit; font-size: 18px; }
 
 /* ---------- entries ---------- */
 .filters { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
-.filters button { width: auto; padding: 9px 13px; font-size: 14px; margin: 0; background: #e8eef5; color: #17365d; }
+.filters button { width: auto; padding: 9px 13px; font-size: 18px; margin: 0; background: #e8eef5; color: #17365d; }
 .filters button.on { background: #0b5cad; color: #fff; }
 .entry { border: 1px solid #e2e8f0; border-radius: 12px; padding: 13px; margin-top: 11px; overflow-wrap: anywhere; }
 .entry-machine { margin-top: 7px; }
-.badge { display: inline-block; background: #ffedd5; color: #9a3412; border-radius: 7px; padding: 3px 8px; font-weight: 800; font-size: 13px; }
-.status { display: inline-block; background: #dcfce7; color: #166534; border-radius: 14px; padding: 3px 9px; font-size: 13px; font-weight: 700; }
+.badge { display: inline-block; background: #ffedd5; color: #9a3412; border-radius: 7px; padding: 3px 8px; font-weight: 800; font-size: 17px; }
+.status { display: inline-block; background: #dcfce7; color: #166534; border-radius: 14px; padding: 3px 9px; font-size: 17px; font-weight: 700; }
 
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #17202a; color: #fff; padding: 12px 18px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 9; width: max-content; max-width: calc(100% - 32px); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #17202a; color: #fff; padding: 12px 18px; border-radius: 10px; font-size: 18px; opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 9; width: max-content; max-width: calc(100% - 32px); }
 .toast.on { opacity: 1; }
 @media (max-width: 520px) { main { padding: 10px; } .card { padding: 14px; } }
