@@ -192,6 +192,7 @@
       <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
       <label>Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
       <label>Problem in machine *<textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
+      <label>Other details on the sticker<textarea class="mDetails" rows="3" placeholder="Filled from the photo">${esc(m.details)}</textarea></label>
       <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
       <div class="accChips"></div>
       <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
@@ -207,7 +208,7 @@
   const machineBoxes = () => [...document.querySelectorAll(".machine")];
   function renumber() { machineBoxes().forEach((b, i) => { b.querySelector(".mTitle").textContent = `Machine ${i + 1}`; }); }
   function addMachine(data) {
-    const m = { type: "Printer", make: "", model: "", serial: "", problem: "", accessories: [], status: "Received", ...data };
+    const m = { type: "Printer", make: "", model: "", serial: "", problem: "", accessories: [], status: "Received", details: "", ...data };
     const box = document.createElement("div");
     box.className = "machine";
     box.innerHTML = machineHTML(m);
@@ -219,14 +220,14 @@
   }
   function readMachine(box) {
     const val = c => box.querySelector(c).value.trim();
-    return { type: val(".mType"), make: val(".mMake"), model: val(".mModel"), serial: val(".mSerial"), problem: val(".mProblem"), accessories: getAcc(box), status: val(".mStatus"), log: JSON.parse(box.dataset.log) };
+    return { type: val(".mType"), make: val(".mMake"), model: val(".mModel"), serial: val(".mSerial"), problem: val(".mProblem"), details: val(".mDetails"), accessories: getAcc(box), status: val(".mStatus"), log: JSON.parse(box.dataset.log) };
   }
 
   $("machines").addEventListener("click", ev => {
     const btn = ev.target.closest("[data-m]"); if (!btn) return;
     const box = btn.closest(".machine");
     if (btn.dataset.m === "copy") {
-      addMachine({ ...readMachine(box), serial: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "center" });
+      addMachine({ ...readMachine(box), serial: "", details: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (btn.dataset.m === "remove") {
       if (machineBoxes().length <= 1) { toast("At least one machine is needed."); return; }
       box.remove(); renumber();
@@ -234,6 +235,8 @@
       box.querySelector(btn.dataset.m === "camera" ? ".mCamera" : ".mGallery").click();
     } else if (btn.dataset.m === "addAcc") {
       const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
+    } else if (btn.dataset.m === "useCode") {
+      box.querySelector(".mSerial").value = btn.dataset.code; toast("Serial no. set to " + btn.dataset.code);
     } else if (btn.dataset.m === "acc") {
       const v = btn.dataset.v, acc = getAcc(box);
       setAcc(box, acc.includes(v) ? acc.filter(a => a !== v) : [...acc, v]);
@@ -260,10 +263,11 @@
         if (found[key]) box.querySelector(sel).value = found[key];
         return found[key];
       }).map(([key, , label]) => label + ": " + found[key]);
+      if (found.details) box.querySelector(".mDetails").value = found.details;
       msg.className = "msg " + (filled.length ? "ok" : "err");
-      msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + ". Please check every letter and number with the photo."
+      msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + (found.serial ? "" : ". Serial no. not found") + ". Please check every letter and number with the photo."
         : "Could not find the details. Take the photo closer, straight and in good light, or type them below.";
-      if (found.text) out.insertAdjacentHTML("beforeend", `<details><summary>Show all text in the photo</summary><pre>${esc(found.text)}</pre></details>`);
+      if (found.codes.length) out.insertAdjacentHTML("beforeend", `<div class="legend">${found.serial ? "Serial no. wrong?" : "Serial no."} Tap the correct one:</div><div class="accChips">${found.codes.map(c => `<button type="button" class="chip" data-m="useCode" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>`);
     } catch (err) { msg.className = "msg err"; msg.textContent = err.message || "The photo could not be read. Please try again."; }
     finally { readingPhoto = false; }
   }
@@ -424,6 +428,7 @@
           <b>${i + 1}. ${esc(machineName(m))}</b>${e.machines.length > 1 ? "<br>" + statusTag(m.status) : ""}
           ${m.serial ? `<div>Serial: ${esc(m.serial)}</div>` : ""}
           <div>${esc(m.problem)}</div>
+          ${m.details ? `<details><summary>Sticker details</summary><pre>${esc(m.details)}</pre></details>` : ""}
           ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
         ${sendButtons(e, "Send Again on WhatsApp")}
@@ -433,35 +438,46 @@
 
   /* ---------- Contacts ---------- */
   const usable = c => c.name && last10(c.mobile).length === 10;
+  // A person with several numbers gives one contact per number, so every number can be found and chosen.
+  const perNumber = (c, numbers) => [...new Map(numbers.map(n => [last10(n), n.replace(/[^\d+]/g, "")])).values()].map(mobile => ({ ...c, mobile })).filter(usable);
   function parseVCF(text) {
-    return text.replace(/\r?\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).map(card => {
+    return text.replace(/\r?\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).flatMap(card => {
       // "item1.TEL;type=CELL:..." is how iPhone writes custom-labelled fields
-      const field = key => { const m = card.match(new RegExp("^(?:[\\w-]+\\.)?" + key + "(?:;[^:\\r\\n]*)?:(.+)$", "im")); return m ? m[1].trim() : ""; };
+      const fields = key => [...card.matchAll(new RegExp("^(?:[\\w-]+\\.)?" + key + "(?:;[^:\\r\\n]*)?:(.+)$", "gim"))].map(m => m[1].trim());
+      const field = key => fields(key)[0] || "";
       let name = field("FN");
       if (!name) { const n = field("N").split(";"); name = ((n[1] || "") + " " + (n[0] || "")).trim(); }
-      return { name, mobile: field("TEL").replace(/[^\d+]/g, ""), email: field("EMAIL"), address: field("ADR").split(";").filter(p => p.trim()).join(", ") };
-    }).filter(usable);
+      return perNumber({ name, email: field("EMAIL"), address: field("ADR").split(";").filter(p => p.trim()).join(", ") }, fields("TEL"));
+    });
+  }
+  function csvRows(text) {
+    const rows = [[""]]; let q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i], row = rows[rows.length - 1];
+      if (c === '"') { if (q && text[i + 1] === '"') { row[row.length - 1] += '"'; i++; } else q = !q; }
+      else if (c === "," && !q) row.push("");
+      else if (c === "\n" && !q) rows.push([""]);
+      else if (c !== "\r") row[row.length - 1] += c;
+    }
+    return rows.map(r => r.map(v => v.trim())).filter(r => r.some(Boolean));
   }
   function parseCSV(text) {
-    const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(r => r.trim()); if (!rows.length) return [];
-    const splitRow = r => {
-      const out = []; let cur = "", q = false;
-      for (let i = 0; i < r.length; i++) {
-        const c = r[i];
-        if (c === '"') { if (q && r[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
-        else if (c === "," && !q) { out.push(cur); cur = ""; }
-        else cur += c;
-      }
-      out.push(cur); return out.map(s => s.trim());
-    };
-    const head = splitRow(rows[0]).map(h => h.toLowerCase());
+    const rows = csvRows(text.replace(/^\uFEFF/, "")); if (!rows.length) return [];
+    const head = rows[0].map(h => h.toLowerCase());
+    const columns = (re, not) => head.map((h, i) => re.test(h) && !(not && not.test(h)) ? i : -1).filter(i => i >= 0);
+    const skip = /label|type|phonetic/; // Google writes "Phone 1 - Label" beside "Phone 1 - Value"
+    let cols = { full: [0], parts: [], phones: [1], emails: [2], addresses: [3] };
     const hasHead = head.some(h => /name|mobile|phone|email|address/.test(h));
-    const idx = { name: 0, mobile: 1, email: 2, address: 3 };
-    if (hasHead) head.forEach((h, i) => { if (/name/.test(h)) idx.name = i; else if (/mobile|phone|tel/.test(h)) idx.mobile = i; else if (/email/.test(h)) idx.email = i; else if (/address/.test(h)) idx.address = i; });
-    return rows.slice(hasHead ? 1 : 0).map(r => {
-      const c = splitRow(r);
-      return { name: c[idx.name] || "", mobile: (c[idx.mobile] || "").replace(/[^\d+]/g, ""), email: c[idx.email] || "", address: c[idx.address] || "" };
-    }).filter(usable);
+    if (hasHead) cols = {
+      full: columns(/^(?:full |display |customer |contact )?name$/), parts: columns(/^(?:first|given|middle|additional|last|family) name$|^surname$/),
+      phones: columns(/phone|mobile|\btel|whatsapp/, /label|type|phonetic|fax|name/), emails: columns(/e-?mail/, skip), addresses: columns(/address/, /label|type|mail/)
+    };
+    if (!cols.full.length && !cols.parts.length) cols.full = columns(/name/, /phonetic|organi[sz]ation|company|file/);
+    return rows.slice(hasHead ? 1 : 0).flatMap(r => {
+      const first = list => list.map(i => r[i]).find(Boolean) || "";
+      const name = first(cols.full) || cols.parts.map(i => r[i]).filter(Boolean).join(" ");
+      return perNumber({ name, email: first(cols.emails), address: first(cols.addresses).replace(/\s*\n\s*/g, ", ") }, cols.phones.flatMap(i => (r[i] || "").split(/:::|[;,\/|\n]/)));
+    });
   }
   async function importContacts() {
     const f = $("contactFile").files[0];
@@ -480,12 +496,13 @@
       const changed = new Set(incoming.map(c => last10(c.mobile)));
       await saveContacts([...map].filter(([k]) => changed.has(k)).map(([, c]) => c));
       contactList = [...map.values()]; updateContactCount();
-      showMsg("contactMsg", `✓ New: ${added}, Updated: ${updated}, Total: ${map.size}`, true);
+      showMsg("contactMsg", `✓ Numbers added: ${added}, Updated: ${updated}, Total numbers: ${map.size}`, true);
     } catch (err) { showMsg("contactMsg", "Import failed: " + err.message, false); }
   }
   function updateContactCount() { $("contactCount").textContent = contacts().length; }
 
   let browsing = false; // showing the whole saved list, opened with "Choose from Contacts"
+  const hitButton = (c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`;
   function renderHits() {
     const q = $("contactSearch").value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), seen = new Set();
     const all = q.length < 2 && !browsing ? [] : [...contacts(), ...entries()].filter(c => {
@@ -495,7 +512,7 @@
     });
     if (browsing) all.sort((a, b) => a.name.localeCompare(b.name));
     hits = all.slice(0, browsing ? 100 : 8);
-    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`).join("")
+    $("searchResults").innerHTML = hits.map(hitButton).join("")
       + (browsing && all.length > hits.length ? '<p class="small">Type a name above to see more.</p>' : "")
       + (browsing && !all.length ? (q ? '<p class="small">No matching contact.</p>' : '<p class="msg info">No saved contacts yet. This phone or browser does not let a website open its contact list, so import your contacts once and they will show here.</p><button type="button" class="outline" data-act="contacts">Import Contacts</button>') : "");
     $("searchResults").classList.toggle("browse", browsing && hits.length > 0);
@@ -512,10 +529,16 @@
       const [c] = await navigator.contacts.select(["name", "tel", "email", "address"].filter(p => can.includes(p)));
       if (!c) return; // closed without choosing
       const tels = (c.tel || []).map(t => t.replace(/[^\d+]/g, "")), a = (c.address || [])[0];
-      fillCustomer({
-        name: ((c.name || [])[0] || "").trim(), mobile: tels.find(normalizeNumber) || tels[0] || "", email: (c.email || [])[0] || "",
+      const person = {
+        name: ((c.name || [])[0] || "").trim(), email: (c.email || [])[0] || "",
         address: a ? [...(a.addressLine || []), a.city, a.region, a.postalCode].filter(Boolean).join(", ") : ""
-      });
+      };
+      const numbers = perNumber(person, tels);
+      fillCustomer({ ...person, mobile: (numbers.find(n => normalizeNumber(n.mobile)) || { mobile: tels[0] || "" }).mobile });
+      if (numbers.length > 1) { // let staff pick which of this person's numbers to use
+        hits = numbers;
+        $("searchResults").innerHTML = '<p class="msg info">This contact has more than one number. Tap the one to use:</p>' + hits.map(hitButton).join("");
+      }
       if (!tels.length) toast("This contact has no phone number. Please type it.");
     } catch (err) { toast("Could not open contacts: " + err.message); }
   }

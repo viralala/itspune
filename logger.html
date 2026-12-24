@@ -91,9 +91,9 @@
 
   <!-- CONTACTS -->
   <section class="panel" id="tab-contacts" hidden>
-    <h1>Contacts (<span id="contactCount">0</span>)</h1>
+    <h1>Contacts (<span id="contactCount">0</span> numbers)</h1>
     <div class="card">
-      <p class="small">Import a .vcf/.csv contacts file. Duplicates are avoided by mobile number.</p>
+      <p class="small">Import a .vcf/.csv contacts file. If a contact has more than one number, all of them are saved.</p>
       <input id="contactFile" type="file" aria-label="Contacts file" accept=".vcf,.csv,text/vcard,text/csv">
       <button type="button" class="primary" id="importBtn">Import Contacts</button>
       <div id="contactMsg" class="msg" role="status"></div>
@@ -104,7 +104,7 @@
 <div class="toast" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="assets/js/config.js?v=3"></script>
-<script src="assets/js/nameplate.js?v=1"></script>
-<script src="assets/js/logger.js?v=7"></script>
+<script src="assets/js/nameplate.js?v=2"></script>
+<script src="assets/js/logger.js?v=8"></script>
 </body>
 </html>
