@@ -1,12 +1,12 @@
 # itspune.in — I T Solutions website
 
-Static site in `site/` (plain HTML/CSS/JS, no build step), hosted on Vercel, with a Supabase backend for the device logger.
+Static site in `site/` (plain HTML/CSS/JS, no build step), hosted on Vercel, with a device logger that stores data in the browser.
 
 | What | Where |
 |---|---|
 | Live site | https://itspune.vercel.app (→ https://itspune.in once DNS is updated) |
 | Vercel project | `viralalas-projects/itspune` |
-| Supabase project | `itspune` (ref `gnpgdjpkxjakrxorunla`, Mumbai) |
+| Supabase project (used only by `/track`) | `itspune` (ref `gnpgdjpkxjakrxorunla`, Mumbai) |
 | Pages | `/` home · `/track` customer tracking · `/logger` staff app · `/privacy` · `/terms` |
 
 ## Redeploy after editing
@@ -24,16 +24,15 @@ vercel deploy --prod --yes --scope viralalas-projects
 Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.brizy.site`).
 
 ## Device logger: how it works
-1. Open `/logger`, choose **Create account**. The **first** account becomes the owner.
-2. Owner adds other staff emails in the **Staff** tab; they then create accounts with those emails.
-3. **New drop-off**: take photos → fill details → optionally attach a receipt → *Save & send on WhatsApp* (lot numbers ITS-10001, ITS-10002, …). WhatsApp opens with the message typed; tap Send. Receipts can also be added later from **Devices**, and the customer link works for one year.
-4. **Devices**: update status (Received → Diagnosing → Repairing → Ready → Delivered). Marking *Ready* offers a WhatsApp message to the customer.
-5. **Pickup**: enter lot number, compare with drop-off photos, collect balance, *Hand over & mark delivered*.
-6. Customers check status at `/track` with lot number + last 4 digits of their phone.
+`/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). It has no login and no server.
 
-## Data model (Supabase)
-- `device_logs`: one row per drop-off; `lot_number` is auto-generated from sequence `lot_seq`.
-- `device_events`: status history (written by trigger).
-- `staff`: allow-list of emails (`owner` / `staff`). Row Level Security lets only staff read or write logs.
-- Storage bucket `device-photos` (private; staff-only, served via signed URLs).
-- `track_device(lot, phone_last4)`: the only public function; returns status info, never photos or the full phone number.
+1. **New Entry**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Job numbers run ITS-0001, ITS-0002, …
+2. **Entries**: search, filter by status, resend, edit, delete.
+3. **Contacts**: import a `.vcf` / `.csv` file for customer autofill.
+
+WhatsApp opens the customer's chat with the receipt typed: the app (`whatsapp://`) on phones, WhatsApp Web on computers.
+
+### Data
+Everything is in the browser's localStorage (`its_entries`, `its_contacts`, `its_counter`). It is separate for each device, browser and web address, does not sync, and is lost if browser data is cleared.
+
+`/track` still reads the older Supabase database, so it does **not** show entries made in this logger. The previous Supabase logger is kept in `../old-logger-backup/`.

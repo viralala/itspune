@@ -1,735 +1,366 @@
-/* I T Solutions — Device Logger (staff app)
-   Data lives in Supabase: table device_logs (+ device_events history), private bucket device-photos. */
+/* I T Solutions — Service Inward Entry (staff app).
+   All data lives in this browser's localStorage: its_entries, its_contacts, its_counter. */
 (() => {
-  const cfg = window.ITS_CONFIG;
-  const BIZ = cfg.business;
-  const BUCKET = "device-photos";
-  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
-  });
+  "use strict";
+  const ACCESSORIES = ["Power cable", "Adapter/Charger", "USB/HDMI cable", "Toner/Cartridge", "Drum unit", "Ink bottles", "Paper tray", "Battery", "Mouse", "Keyboard", "Bag/Cover"];
+  const TYPES = ["Printer", "Plotter", "Scanner", "Laptop", "Desktop", "Other"];
+  const STATUSES = ["Received", "In Progress", "Ready", "Delivered"];
+  const STATUS_CLASS = { "Received": "s-received", "In Progress": "s-repairing", "Ready": "s-ready", "Delivered": "s-delivered" };
+  const NEW_TITLE = "नवीन नोंद / New Inward Entry";
 
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  let editingId = null;
+  let filterStatus = "All";
+  let hits = [];
+
+  const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const money = v => (v === null || v === undefined || v === "") ? "—" : "₹" + Number(v).toLocaleString("en-IN");
-  const fmtDate = d => d ? new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
-  const fmtDay = d => d ? new Date(d + (String(d).length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
-  const isTouch = window.matchMedia("(pointer: coarse)").matches;
-  const trackUrl = lot => `${location.origin}${location.pathname.replace(/logger(\.html)?$/, "")}track?lot=${encodeURIComponent(lot)}`;
+  const makeModel = m => [m.make, m.model].filter(Boolean).join(" ");
+  const machineName = m => [m.type, makeModel(m)].filter(Boolean).join(" — ");
+  const badge = s => `<span class="badge ${STATUS_CLASS[s] || ""}">${esc(s)}</span>`;
 
-  const STATUS = {
-    received: "Received", diagnosing: "Diagnosing", awaiting_approval: "Awaiting approval",
-    waiting_parts: "Waiting for parts", repairing: "Repairing", ready: "Ready for pickup",
-    delivered: "Delivered", cancelled: "Cancelled"
-  };
-  const ACTIVE = ["received", "diagnosing", "awaiting_approval", "waiting_parts", "repairing", "ready"];
-  const ICON = { Laptop: "💻", Desktop: "🖥️", Printer: "🖨️", Plotter: "📐", Scanner: "📠", "Barcode Printer": "🏷️", Monitor: "🖥️", UPS: "🔋", Other: "🔧" };
+  /* ---------- Storage ---------- */
+  function load(key, def) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : def; } catch { return def; } }
+  function store(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+  const entries = () => load("its_entries", []);
+  const contacts = () => load("its_contacts", []);
+  const findEntry = id => entries().find(e => e.id === id);
+  // Ask the browser not to evict the data when the device runs low on space.
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
-  let me = { email: "", owner: false };
-
-  /* ---------------- UI helpers ---------------- */
-  const toast = (msg, err = false) => {
-    const t = $("#toast");
-    t.textContent = msg; t.classList.toggle("err", err); t.classList.add("on");
-    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), 3200);
-  };
-  const show = id => ["bootView", "authView", "pendingView", "appView"].forEach(v => ($("#" + v).hidden = v !== id));
-  const openModal = m => { m.classList.add("on"); m.setAttribute("aria-hidden", "false"); };
-  const closeModal = m => { m.classList.remove("on"); m.setAttribute("aria-hidden", "true"); if (m.id === "camModal") stopCam(); };
-  $$(".modal").forEach(m => {
-    m.addEventListener("click", e => { if (e.target === m || e.target.closest("[data-close]")) closeModal(m); });
-  });
-  const openDrawer = () => { $("#drawer").classList.add("on"); $("#scrim").classList.add("on"); $("#drawer").setAttribute("aria-hidden", "false"); };
-  const closeDrawer = () => { $("#drawer").classList.remove("on"); $("#scrim").classList.remove("on"); $("#drawer").setAttribute("aria-hidden", "true"); };
-  $("#scrim").addEventListener("click", closeDrawer);
-  $("#drawer [data-close]").addEventListener("click", closeDrawer);
-  document.addEventListener("keydown", e => {
-    if (e.key !== "Escape") return;
-    if ($("#lightbox").classList.contains("on")) return $("#lightbox").classList.remove("on");
-    const m = $(".modal.on"); if (m) return closeModal(m);
-    closeDrawer();
-  });
-  const lightbox = src => { $("#lightbox img").src = src; $("#lightbox").classList.add("on"); };
-  $("#lightbox").addEventListener("click", () => $("#lightbox").classList.remove("on"));
-
-  const waNumber = phone => {
-    let d = String(phone || "").replace(/\D/g, "");
-    if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
-    if (d.length === 10) d = "91" + d;
-    return d;
-  };
-  const deviceName = r => [r.brand, r.model].filter(Boolean).join(" ") || r.device_type;
-  const waLink = (r, kind, receiptUrl) => {
-    const first = (r.customer_name || "").split(" ")[0];
-    const dev = `${r.device_type}${r.brand || r.model ? " (" + deviceName(r) + ")" : ""}`;
-    const due = Number(r.final_cost ?? r.estimated_cost ?? 0) - Number(r.advance_paid || 0);
-    let text;
-    if (kind === "ready") {
-      text = `Hello ${first}, your ${dev} is ready for pickup at ${BIZ.name}.\n\nLot number: ${r.lot_number}` +
-        (due > 0 ? `\nAmount due: ₹${due.toLocaleString("en-IN")}` : "") +
-        `\n\nPlease visit us ${BIZ.hours} with your slip or lot number.\n${BIZ.address}\nPh: ${BIZ.phoneDisplay}`;
-    } else if (kind === "status") {
-      text = `Hello ${first}, update on your ${dev} at ${BIZ.name}.\n\nLot number: ${r.lot_number}\nStatus: ${STATUS[r.status]}\n\nTrack anytime: ${trackUrl(r.lot_number)}\nPh: ${BIZ.phoneDisplay}`;
-    } else {
-      text = `Hello ${first}, thank you for choosing ${BIZ.name}, Pune.\n\nWe have received your ${dev}.\nLot number: *${r.lot_number}*` +
-        (r.estimated_cost ? `\nEstimate: ₹${Number(r.estimated_cost).toLocaleString("en-IN")}` : "") +
-        (Number(r.advance_paid) ? `\nAdvance paid: ₹${Number(r.advance_paid).toLocaleString("en-IN")}` : "") +
-        (r.expected_date ? `\nExpected by: ${fmtDay(r.expected_date)}` : "") +
-        `\n\nTrack your repair: ${trackUrl(r.lot_number)}\n(use the last 4 digits of this phone number)\n\nPlease keep this lot number to collect your device.\nShop hours: ${BIZ.hours}\nPh: ${BIZ.phoneDisplay}`;
-    }
-    if (kind === "receipt") {
-      text = `Hello ${first}, thank you for choosing ${BIZ.name}.\n\nLot number: ${r.lot_number}\nYour receipt: ${receiptUrl}\nPh: ${BIZ.phoneDisplay}`;
-    } else if (receiptUrl) {
-      text += `\n\nYour receipt: ${receiptUrl}`;
-    }
-    return `https://wa.me/${waNumber(r.customer_phone)}?text=${encodeURIComponent(text)}`;
-  };
-
-  const qrSvg = text => {
-    try { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag(4, 0); }
-    catch { return ""; }
-  };
-
-  /* ---------------- image handling ---------------- */
-  const compress = (blobOrFile, max = 1600, quality = 0.82) => new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blobOrFile);
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      c.toBlob(b => b ? resolve(b) : reject(new Error("Could not process image")), "image/jpeg", quality);
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Unsupported image")); };
-    img.src = url;
-  });
-
-  const signedCache = new Map();
-  const signUrls = async paths => {
-    const need = paths.filter(p => p && !signedCache.has(p));
-    if (need.length) {
-      const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(need, 60 * 60 * 6);
-      if (!error && data) data.forEach(d => d.signedUrl && signedCache.set(d.path, d.signedUrl));
-    }
-    return paths.map(p => signedCache.get(p));
-  };
-  const uploadPhotos = async (logId, blobs) => {
-    const paths = [];
-    for (const b of blobs) {
-      const path = `${logId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-      const { error } = await sb.storage.from(BUCKET).upload(path, b, { contentType: "image/jpeg", upsert: false });
-      if (error) throw error;
-      paths.push(path);
-    }
-    return paths;
-  };
-
-  /* ---------------- receipts ---------------- */
-  // Stored next to the device photos in the private bucket. Customers get a long signed link.
-  const receiptProblem = f => !(f.type === "application/pdf" || f.type.startsWith("image/")) ? "Receipt must be a PDF or a photo"
-    : f.size > 10 * 1024 * 1024 ? "Receipt must be under 10 MB" : "";
-  const uploadReceipt = async (logId, file) => {
-    const pdf = file.type === "application/pdf";
-    const body = pdf ? file : await compress(file, 2000, 0.85);
-    const path = `${logId}/receipt-${Date.now()}.${pdf ? "pdf" : "jpg"}`;
-    const { error } = await sb.storage.from(BUCKET).upload(path, body, { contentType: pdf ? "application/pdf" : "image/jpeg", upsert: false });
-    if (error) throw error;
-    return path;
-  };
-  const receiptPaths = async logId => {
-    const { data, error } = await sb.storage.from(BUCKET).list(logId, { search: "receipt-" });
-    if (error) throw error;
-    return (data || []).map(f => `${logId}/${f.name}`).sort();
-  };
-  const receiptLink = async path => {
-    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 60 * 60 * 24 * 365);
-    if (error) throw error;
-    return data.signedUrl;
-  };
-
-  // Browsers only allow a new tab straight after a tap, so open it first and fill it after saving.
-  const holdTab = () => {
-    const w = window.open("", "_blank");
-    if (w) { w.opener = null; w.document.title = "Opening WhatsApp…"; w.document.body.textContent = "Saving, WhatsApp will open in a moment…"; }
-    return w;
-  };
-  const sendTab = (w, url) => {
-    if (w && !w.closed) w.location.replace(url);
-    else toast("Saved. Tap “Send on WhatsApp” to open the chat.");
-  };
-
-  /* ---------------- camera ---------------- */
-  let camStream = null, camFacing = "environment", camTarget = null;
-  const stopCam = () => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; };
-  const startCam = async () => {
-    stopCam();
-    $("#camMsg").textContent = "";
-    try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
-      $("#camVideo").srcObject = camStream;
-    } catch (e) {
-      $("#camMsg").textContent = "Camera not available. Allow camera access in the browser, or use Upload instead.";
-      $("#camMsg").className = "form-msg err";
-    }
-  };
-  const openCamera = target => {
-    camTarget = target;
-    if (isTouch || !navigator.mediaDevices?.getUserMedia) { $("#nativeCam").click(); return; }
-    $("#camStrip").innerHTML = "";
-    openModal($("#camModal"));
-    startCam();
-  };
-  $("#nativeCam").addEventListener("change", async e => {
-    const files = [...e.target.files]; e.target.value = "";
-    for (const f of files) await addPhoto(camTarget, f);
-  });
-  $("#camFlip").addEventListener("click", () => { camFacing = camFacing === "environment" ? "user" : "environment"; startCam(); });
-  $("#camShot").addEventListener("click", () => {
-    const v = $("#camVideo");
-    if (!v.videoWidth) return;
-    const c = document.createElement("canvas");
-    c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext("2d").drawImage(v, 0, 0);
-    v.classList.remove("flash"); void v.offsetWidth; v.classList.add("flash");
-    c.toBlob(async b => {
-      const img = document.createElement("img"); img.src = URL.createObjectURL(b);
-      $("#camStrip").prepend(img);
-      await addPhoto(camTarget, b);
-    }, "image/jpeg", 0.9);
-  });
-
-  /* target is either "new" (form) or a log row object (drawer) */
-  const addPhoto = async (target, file) => {
-    try {
-      const blob = await compress(file);
-      if (target === "new") { newPhotos.push({ blob, url: URL.createObjectURL(blob) }); renderNewPhotos(); }
-      else if (target && target.id) { await addPhotosToLog(target, [blob]); }
-    } catch (e) { toast(e.message || "Could not add photo", true); }
-  };
-  document.addEventListener("click", e => {
-    const cam = e.target.closest("[data-cam]");
-    if (cam) openCamera(cam.dataset.cam === "new" ? "new" : current);
-  });
-  document.addEventListener("change", async e => {
-    const up = e.target.closest("[data-upload]");
-    if (!up) return;
-    const files = [...up.files]; up.value = "";
-    const target = up.dataset.upload === "new" ? "new" : current;
-    if (target !== "new" && target) {
-      const blobs = [];
-      for (const f of files) { try { blobs.push(await compress(f)); } catch {} }
-      if (blobs.length) await addPhotosToLog(target, blobs);
-    } else for (const f of files) await addPhoto("new", f);
-  });
-
-  /* ---------------- auth ---------------- */
-  let authMode = "in";
-  $$("[data-auth]").forEach(b => b.addEventListener("click", () => {
-    authMode = b.dataset.auth;
-    $$("[data-auth]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); });
-    $("#authBtn").textContent = authMode === "in" ? "Sign in" : "Create account";
-    $("#aPass").autocomplete = authMode === "in" ? "current-password" : "new-password";
-    $("#forgotBtn").hidden = authMode !== "in";
-    $("#authMsg").textContent = "";
-  }));
-  $("#authForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const email = $("#aEmail").value.trim(), password = $("#aPass").value;
-    const msg = $("#authMsg"), btn = $("#authBtn");
-    msg.className = "form-msg"; msg.textContent = ""; btn.disabled = true;
-    try {
-      if (authMode === "in") {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-      } else {
-        const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
-        if (error) throw error;
-        if (!data.session) { msg.textContent = "Account created. Check your email for a confirmation link, then sign in here."; msg.classList.add("ok"); }
-      }
-    } catch (err) {
-      msg.textContent = /Invalid login/i.test(err.message) ? "Wrong email or password." :
-        /Email not confirmed/i.test(err.message) ? "Please confirm your email first (check your inbox)." : err.message;
-      msg.classList.add("err");
-    } finally { btn.disabled = false; }
-  });
-  $("#forgotBtn").addEventListener("click", async () => {
-    const email = $("#aEmail").value.trim();
-    const msg = $("#authMsg");
-    if (!email) { msg.textContent = "Enter your email above first."; msg.className = "form-msg err"; return; }
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-    msg.textContent = error ? error.message : "Password reset link sent. Check your email.";
-    msg.className = "form-msg " + (error ? "err" : "ok");
-  });
-  $$("[data-signout]").forEach(b => b.addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); }));
-
-  let booted = false;
-  const afterLogin = async session => {
-    me.email = session.user.email;
-    const { data: ok, error } = await sb.rpc("claim_owner");
-    if (error) { toast(error.message, true); return; }
-    if (!ok) { $("#pendingEmail").textContent = me.email; show("pendingView"); return; }
-    const { data: owner } = await sb.rpc("is_owner");
-    me.owner = !!owner;
-    $("#whoEmail").textContent = me.email;
-    $("#staffTabBtn").hidden = !me.owner;
-    show("appView");
-    if (!booted) { booted = true; loadList(); }
-  };
-
-  // Password recovery: let the user set a new password after clicking the email link
-  // Supabase calls must not run inside the auth callback itself (it holds a lock), so defer them.
-  sb.auth.onAuthStateChange((event, session) => {
-    setTimeout(async () => {
-      if (event === "PASSWORD_RECOVERY") {
-        const pw = prompt("Enter a new password (min 8 characters):");
-        if (pw && pw.length >= 8) {
-          const { error } = await sb.auth.updateUser({ password: pw });
-          toast(error ? error.message : "Password updated", !!error);
-        }
-      }
-      if (event === "SIGNED_IN" && session) afterLogin(session);
-      if (event === "SIGNED_OUT") show("authView");
-    }, 0);
-  });
-  sb.auth.getSession().then(({ data }) => {
-    if (data.session) afterLogin(data.session); else show("authView");
-  });
-
-  /* ---------------- tabs ---------------- */
-  const switchTab = name => {
-    $$(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
-    $$(".panel").forEach(p => p.classList.toggle("on", p.id === "tab-" + name));
-    if (name === "list") loadList();
-    if (name === "staff") loadStaff();
-    if (name === "pickup") setTimeout(() => $("#pickupLot").focus(), 50);
+  /* ---------- UI helpers ---------- */
+  function showTab(name) {
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
+    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "tab-" + name));
     window.scrollTo({ top: 0 });
-  };
-  $$(".tab").forEach(t => t.addEventListener("click", () => switchTab(t.dataset.tab)));
+  }
+  function showMsg(id, text, ok) { const el = $(id); el.textContent = text; el.className = "msg " + (ok ? "ok" : "err"); }
+  function clearMsg(id) { $(id).className = "msg"; $(id).textContent = ""; }
+  let toastTimer;
+  function toast(text) {
+    const t = $("toast"); t.textContent = text; t.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 3500);
+  }
 
-  /* ---------------- new drop-off ---------------- */
-  let newPhotos = [];
-  const renderNewPhotos = () => {
-    const grid = $("#newPhotos");
-    $$(".thumb", grid).forEach(t => t.remove());
-    newPhotos.forEach((p, i) => {
-      const d = document.createElement("div");
-      d.className = "thumb";
-      d.innerHTML = `<img src="${p.url}" alt="Photo ${i + 1}"><button type="button" class="x" aria-label="Remove photo">✕</button>`;
-      d.querySelector("img").addEventListener("click", () => lightbox(p.url));
-      d.querySelector(".x").addEventListener("click", () => { URL.revokeObjectURL(p.url); newPhotos.splice(i, 1); renderNewPhotos(); });
-      grid.appendChild(d);
+  /* ---------- Receipt ---------- */
+  function normalizeNumber(raw) {
+    let d = String(raw || "").replace(/\D/g, "");
+    if (d.length === 11 && d[0] === "0") d = d.slice(1);
+    if (d.length === 10) d = "91" + d;
+    if (d.length === 12 && d.startsWith("91") && /^[6-9]/.test(d.slice(2))) return d;
+    if (d.length >= 11 && d.length <= 15 && String(raw || "").trim()[0] === "+") return d;
+    return null;
+  }
+  const last10 = m => String(m || "").replace(/\D/g, "").slice(-10);
+
+  function receiptText(e) {
+    const lines = ["*I T Solutions — Inward Receipt*", "Job No: " + e.jobNo, "Date: " + e.date, "Customer: " + e.name, "Mobile: " + e.mobile, "", "Machines received: " + e.machines.length];
+    e.machines.forEach((m, i) => {
+      lines.push("", "Machine " + (i + 1) + ": " + machineName(m));
+      if (m.serial) lines.push("Serial No: " + m.serial);
+      lines.push("Problem: " + m.problem);
+      if (m.accessories && m.accessories.length) lines.push("Accessories given: " + m.accessories.join(", "));
+      lines.push("Status: " + m.status);
     });
-  };
-  $$(".chips").forEach(group => group.addEventListener("click", e => {
-    const c = e.target.closest(".chip"); if (!c) return;
-    if (group.hasAttribute("data-single")) $$(".chip", group).forEach(x => x.classList.toggle("on", x === c));
-    else c.classList.toggle("on");
-  }));
+    lines.push("", "Checking Charges: Rs. 200", "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011", "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
+    return lines.join("\n");
+  }
+  function smsText(e) {
+    const ms = e.machines.map(m => [m.type, makeModel(m)].filter(Boolean).join(" ")).join(", ");
+    return "I T Solutions: Machine received. Job " + e.jobNo + " (" + ms + "). Checking charges Rs.200. Somwar Peth, Pune. Ph 9822331168, Mon-Sat 10-7.";
+  }
 
-  $("#newForm").addEventListener("reset", () => {
-    newPhotos.forEach(p => URL.revokeObjectURL(p.url)); newPhotos = []; renderNewPhotos();
-    $$("#newForm .chip.on").forEach(c => c.classList.remove("on"));
-  });
+  /* ---------- WhatsApp ----------
+     wa.me shows a "Continue to chat" page first, and that page often loses the typed message.
+     So go straight to the chat: the WhatsApp app on phones, WhatsApp Web on computers.
+     Must be called directly from a click, otherwise browsers block the app/tab from opening. */
+  const isPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const waQuery = e => "send?phone=" + normalizeNumber(e.mobile) + "&text=" + encodeURIComponent(receiptText(e));
+  const waFallbackUrl = e => "https://api.whatsapp.com/" + waQuery(e);
+  function openWhatsApp(e) {
+    if (!normalizeNumber(e.mobile)) { toast("मोबाईल क्रमांक चुकीचा आहे / Invalid mobile number."); return; }
+    if (isPhone) { window.location.href = "whatsapp://" + waQuery(e); return; }
+    const url = "https://web.whatsapp.com/" + waQuery(e);
+    if (!window.open(url, "_blank")) window.location.href = url; // pop-up blocked
+  }
 
-  $("#newForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const f = e.target;
-    const type = $("#typeChips .chip.on")?.textContent;
-    const phone = $("#fPhone").value.trim();
-    if (!type) return toast("Select the device type", true);
-    if (phone.replace(/\D/g, "").length < 10) return toast("Enter a valid 10-digit mobile number", true);
-    if (!newPhotos.length && !confirm("No photos added. Photos protect you and the customer. Save without photos?")) return;
-    const receipt = $("#fReceipt").files[0];
-    if (receipt && receiptProblem(receipt)) return toast(receiptProblem(receipt), true);
-    const wa = holdTab();
-    const acc = [...$$("#accChips .chip.on")].map(c => c.textContent);
-    if ($("#fAccOther").value.trim()) acc.push($("#fAccOther").value.trim());
-    const num = v => v === "" ? null : Number(v);
-    const id = crypto.randomUUID();
-    const row = {
-      id,
-      customer_name: f.customer_name.value.trim(),
-      customer_phone: phone,
-      device_type: type,
-      brand: f.brand.value.trim() || null,
-      model: f.model.value.trim() || null,
-      serial_number: f.serial_number.value.trim() || null,
-      accessories: acc.join(", ") || null,
-      issue: f.issue.value.trim(),
-      condition_notes: f.condition_notes.value.trim() || null,
-      estimated_cost: num(f.estimated_cost.value),
-      advance_paid: num(f.advance_paid.value) ?? 0,
-      expected_date: f.expected_date.value || null
+  function sendButtons(e, label) {
+    const n = normalizeNumber(e.mobile);
+    let html = '<div class="row-btns">';
+    if (n) html += `<button type="button" class="btn btn-wa" data-act="wa" data-id="${e.id}">${label}</button>`;
+    html += `<a class="btn btn-ghost" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">SMS पाठवा / Send SMS</a>`;
+    if (e.email) html += `<a class="btn btn-ghost" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Email पाठवा / Send Email</a>`;
+    html += `<button type="button" class="btn btn-ghost" data-act="copy" data-id="${e.id}">पावती कॉपी करा / Copy Receipt</button></div>`;
+    return html;
+  }
+  function copyReceipt(id) {
+    const e = findEntry(id); if (!e) return;
+    const text = receiptText(e);
+    const done = () => toast("पावती कॉपी झाली ✓ Receipt copied. Paste in WhatsApp and tap Send.");
+    const fallback = () => {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove();
+      if (ok) done(); else prompt("Copy करा / Copy this receipt:", text);
     };
-    const btn = $("#saveNew"); btn.disabled = true; btn.textContent = newPhotos.length ? "Uploading photos…" : "Saving…";
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
+
+  /* ---------- Machines form ---------- */
+  const options = (list, selected) => list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
+  function machineHTML(m) {
+    return `
+      <div class="machine-head"><h3 class="mTitle"></h3>
+        <div class="machine-tools">
+          <button type="button" class="btn btn-ghost btn-sm" data-m="copy">कॉपी करा / Copy Machine</button>
+          <button type="button" class="btn btn-danger btn-sm" data-m="remove">काढा / Remove</button>
+        </div>
+      </div>
+      <div class="two">
+        <label class="field"><span>प्रकार / Machine type</span><select class="mType">${options(TYPES, m.type)}</select></label>
+        <label class="field"><span>कंपनी / Make</span><input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
+        <label class="field"><span>मॉडेल / Model no.</span><input class="mModel" value="${esc(m.model)}"></label>
+        <label class="field"><span>अनुक्रमांक / Serial no.</span><input class="mSerial" value="${esc(m.serial)}"></label>
+      </div>
+      <label class="field"><span>बिघाड / Problem in machine *</span><textarea class="mProblem" rows="2">${esc(m.problem)}</textarea></label>
+      <div class="two">
+        <label class="field"><span>सोबत दिलेल्या वस्तू / Accessories given with machine</span><select class="mAccSel"><option value="">— वस्तू निवडा / Select accessory —</option>${options(ACCESSORIES)}</select></label>
+        <div class="field"><span>इतर वस्तू / Other accessory</span><div class="acc-other"><input class="mAccOther" aria-label="Other accessory"><button type="button" class="btn btn-ghost" data-m="addAcc">जोडा / Add</button></div></div>
+      </div>
+      <div class="chips accChips"></div>
+      <label class="field"><span>स्थिती / Status</span><select class="mStatus">${options(STATUSES, m.status)}</select></label>`;
+  }
+  const getAcc = box => JSON.parse(box.dataset.acc || "[]");
+  function setAcc(box, acc) {
+    box.dataset.acc = JSON.stringify(acc);
+    box.querySelector(".accChips").innerHTML = acc.map((a, i) => `<button type="button" class="chip on" data-m="delAcc" data-i="${i}" aria-label="Remove ${esc(a)}">${esc(a)} ×</button>`).join("");
+  }
+  function addAcc(box, value) { const acc = getAcc(box); if (value && !acc.includes(value)) acc.push(value); setAcc(box, acc); }
+  const machineBoxes = () => [...document.querySelectorAll(".machine")];
+  function renumber() { machineBoxes().forEach((b, i) => { b.querySelector(".mTitle").textContent = `मशीन ${i + 1} / Machine ${i + 1}`; }); }
+  function addMachine(data) {
+    const m = { type: "Printer", make: "", model: "", serial: "", problem: "", accessories: [], status: "Received", ...data };
+    const box = document.createElement("div");
+    box.className = "card machine";
+    box.innerHTML = machineHTML(m);
+    $("machines").appendChild(box);
+    setAcc(box, m.accessories || []);
+    renumber();
+    return box;
+  }
+  function readMachine(box) {
+    const val = c => box.querySelector(c).value.trim();
+    return { type: val(".mType"), make: val(".mMake"), model: val(".mModel"), serial: val(".mSerial"), problem: val(".mProblem"), accessories: getAcc(box), status: val(".mStatus") };
+  }
+
+  $("machines").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-m]"); if (!btn) return;
+    const box = btn.closest(".machine");
+    if (btn.dataset.m === "copy") {
+      addMachine({ ...readMachine(box), serial: "" }).scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (btn.dataset.m === "remove") {
+      if (machineBoxes().length <= 1) { toast("किमान एक मशीन हवे / At least one machine is needed."); return; }
+      box.remove(); renumber();
+    } else if (btn.dataset.m === "addAcc") {
+      const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
+    } else if (btn.dataset.m === "delAcc") {
+      const acc = getAcc(box); acc.splice(Number(btn.dataset.i), 1); setAcc(box, acc);
+    }
+  });
+  $("machines").addEventListener("change", ev => {
+    if (!ev.target.matches(".mAccSel")) return;
+    addAcc(ev.target.closest(".machine"), ev.target.value); ev.target.value = "";
+  });
+  $("machines").addEventListener("keydown", ev => {
+    if (ev.key !== "Enter" || !ev.target.matches(".mAccOther")) return;
+    ev.preventDefault(); addAcc(ev.target.closest(".machine"), ev.target.value.trim()); ev.target.value = "";
+  });
+
+  /* ---------- Save / edit ---------- */
+  function nextJobNo() { const n = load("its_counter", 0) + 1; store("its_counter", n); return "ITS-" + String(n).padStart(4, "0"); }
+
+  function saveEntry(sendWhatsApp) {
+    const name = $("custName").value.trim(), mobile = $("custMobile").value.trim();
+    if (!name) { showMsg("formMsg", "ग्राहकाचे नाव भरा / Please enter customer name.", false); return; }
+    if (!normalizeNumber(mobile)) { showMsg("formMsg", "मोबाईल क्रमांक चुकीचा आहे / Invalid mobile number. 10-digit number भरा.", false); return; }
+    const machines = machineBoxes().map(readMachine);
+    const missing = machines.findIndex(m => !m.problem);
+    if (missing >= 0) { showMsg("formMsg", `मशीन ${missing + 1} चा बिघाड भरा / Please enter problem for Machine ${missing + 1}.`, false); return; }
+
+    const details = { name, mobile, address: $("custAddress").value.trim(), email: $("custEmail").value.trim(), machines };
+    let entry;
     try {
-      row.photos = await uploadPhotos(id, newPhotos.map(p => p.blob));
-      let receiptPath = null;
-      if (receipt) { btn.textContent = "Uploading receipt…"; receiptPath = await uploadReceipt(id, receipt); }
-      btn.textContent = "Saving…";
-      const { data, error } = await sb.from("device_logs").insert(row).select().single();
-      if (error) throw error;
-      f.reset();
-      let url = null;
-      if (receiptPath) {
-        try { url = await receiptLink(receiptPath); }
-        catch { toast("Saved, but the receipt link failed. Open the device in Devices to send it.", true); }
+      const list = entries();
+      entry = editingId && list.find(e => e.id === editingId);
+      if (entry) Object.assign(entry, details);
+      else {
+        entry = { id: Date.now(), jobNo: nextJobNo(), date: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }), ...details };
+        list.unshift(entry);
       }
-      showSlip(data, url);
-      if (receiptPath && !url) wa?.close();
-      else sendTab(wa, waLink(data, "received", url));
-    } catch (err) {
-      wa?.close();
-      toast("Could not save: " + (err.message || err), true);
-    } finally {
-      btn.disabled = false; btn.textContent = "Save & send on WhatsApp";
-    }
-  });
+      store("its_entries", list);
+    } catch (err) { showMsg("formMsg", "Save झाले नाही / Saving failed: " + err.message, false); return; }
 
-  /* ---------------- slip ---------------- */
-  const slipHtml = r => `
-    <div class="pslip">
-      <div class="ph"><b>${esc(BIZ.name)}</b>Printer · Laptop · Computer Repair<br>${esc(BIZ.address)}<br>Ph/WhatsApp: ${esc(BIZ.phoneDisplay)} · ${esc(BIZ.hours)}</div>
-      <div style="text-align:center;margin-top:6px">DEVICE DROP-OFF SLIP</div>
-      <div class="lot">${esc(r.lot_number)}</div>
-      <div class="qr">${qrSvg(trackUrl(r.lot_number))}</div>
-      <div style="text-align:center;font-size:9.5px">Scan to track · ${esc(trackUrl(r.lot_number).replace(/^https?:\/\//, ""))}</div>
-      <table>
-        <tr><td>Date</td><td>${esc(fmtDate(r.created_at))}</td></tr>
-        <tr><td>Customer</td><td>${esc(r.customer_name)}</td></tr>
-        <tr><td>Mobile</td><td>${esc(r.customer_phone)}</td></tr>
-        <tr><td>Device</td><td>${esc(r.device_type)}${r.brand || r.model ? " · " + esc(deviceName(r)) : ""}</td></tr>
-        ${r.serial_number ? `<tr><td>Serial no.</td><td>${esc(r.serial_number)}</td></tr>` : ""}
-        <tr><td>Accessories</td><td>${esc(r.accessories || "None")}</td></tr>
-        <tr><td>Problem</td><td>${esc(r.issue)}</td></tr>
-        ${r.condition_notes ? `<tr><td>Condition</td><td>${esc(r.condition_notes)}</td></tr>` : ""}
-        <tr><td>Estimate</td><td>${money(r.estimated_cost)}</td></tr>
-        <tr><td>Advance</td><td>${money(r.advance_paid)}</td></tr>
-        ${r.expected_date ? `<tr><td>Expected by</td><td>${esc(fmtDay(r.expected_date))}</td></tr>` : ""}
-        <tr><td>Photos taken</td><td>${(r.photos || []).length}</td></tr>
-      </table>
-      <ol class="terms">
-        <li>Bring this slip or quote the lot number with your registered mobile number to collect the device.</li>
-        <li>Please back up your data. We are not responsible for data loss.</li>
-        <li>No repair work is done without your approval of the estimate.</li>
-        <li>Devices not collected within 90 days of intimation may be disposed of as per our Terms.</li>
-        <li>Full terms: itspune.in/terms</li>
-      </ol>
-      <div class="sig"><span>Customer</span><span>For ${esc(BIZ.name)}</span></div>
+    resetForm(); // clear the form so a second tap can't save the same job twice
+    renderEntries();
+    showAfterSave(entry);
+    if (sendWhatsApp) openWhatsApp(entry);
+  }
+  function showAfterSave(e) {
+    $("afterSave").innerHTML = `<div class="card saved">
+      <h3>Save झाले / Saved ✓ ${esc(e.jobNo)}</h3>
+      <pre>${esc(receiptText(e))}</pre>
+      ${sendButtons(e, "Open WhatsApp — Send Receipt")}
+      <p class="tiny">WhatsApp उघडले नाही? / WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
     </div>`;
-  const printSlip = r => {
-    $("#printArea").innerHTML = slipHtml(r);
-    setTimeout(() => window.print(), 60);
-  };
-  let slipRow = null;
-  const showSlip = (r, receiptUrl) => {
-    slipRow = r;
-    $("#sLot").textContent = r.lot_number;
-    $("#sQr").innerHTML = qrSvg(trackUrl(r.lot_number));
-    $("#sSum").innerHTML = `<b style="font-weight:500">${esc(r.customer_name)}</b> · ${esc(r.customer_phone)}<br>${esc(r.device_type)}${r.brand || r.model ? " · " + esc(deviceName(r)) : ""}<br><span class="muted" style="font-size:13px">${esc(r.issue)}</span>`;
-    $("#sWa").href = waLink(r, "received", receiptUrl);
-    openModal($("#slipModal"));
-  };
-  $("#sPrint").addEventListener("click", () => slipRow && printSlip(slipRow));
-  $("#sCopy").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(slipRow.lot_number); toast("Lot number copied"); } catch { toast(slipRow.lot_number); }
-  });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function resetForm() {
+    editingId = null;
+    ["custName", "custMobile", "custAddress", "custEmail", "contactSearch"].forEach(id => { $(id).value = ""; });
+    $("searchResults").innerHTML = ""; $("machines").innerHTML = ""; $("afterSave").innerHTML = "";
+    addMachine();
+    clearMsg("formMsg");
+    $("cancelEdit").hidden = true;
+    $("formTitle").textContent = NEW_TITLE;
+  }
+  function editEntry(id) {
+    const e = findEntry(id); if (!e) return;
+    resetForm();
+    editingId = id;
+    $("custName").value = e.name; $("custMobile").value = e.mobile; $("custAddress").value = e.address || ""; $("custEmail").value = e.email || "";
+    $("machines").innerHTML = ""; e.machines.forEach(m => addMachine(m));
+    $("formTitle").textContent = "नोंद बदला / Edit Entry — " + e.jobNo;
+    $("cancelEdit").hidden = false;
+    showTab("new");
+  }
+  function deleteEntry(id) {
+    if (!confirm("ही नोंद कायमची काढायची का? / Delete this entry permanently?")) return;
+    store("its_entries", entries().filter(e => e.id !== id));
+    resetForm(); // the form or the saved receipt may still show the deleted entry
+    renderEntries();
+  }
 
-  /* ---------------- list ---------------- */
-  let listTimer;
-  const loadStats = async () => {
-    const { data } = await sb.from("device_logs").select("status").limit(10000);
-    const counts = {}; (data || []).forEach(r => (counts[r.status] = (counts[r.status] || 0) + 1));
-    const active = ACTIVE.reduce((a, s) => a + (counts[s] || 0), 0);
-    const cur = $("#statusFilter").value;
-    const items = [["active", "Active", active], ["received", "Received", counts.received], ["repairing", "Repairing", (counts.repairing || 0) + (counts.diagnosing || 0)],
-      ["waiting_parts", "Waiting parts", counts.waiting_parts], ["ready", "Ready", counts.ready], ["delivered", "Delivered", counts.delivered]];
-    $("#stats").innerHTML = items.map(([k, l, n]) => `<button class="stat ${cur === k ? "on" : ""}" data-k="${k}"><small>${l}</small><b>${n || 0}</b></button>`).join("");
-    $$("#stats .stat").forEach(b => b.addEventListener("click", () => { $("#statusFilter").value = b.dataset.k; loadList(); }));
-  };
-  const loadList = async () => {
-    loadStats();
-    const st = $("#statusFilter").value;
-    const q = $("#q").value.trim().replace(/[,()*%\\]/g, " ").trim();
-    let query = sb.from("device_logs")
-      .select("id,lot_number,customer_name,customer_phone,device_type,brand,model,status,created_at,expected_date,photos")
-      .order("created_at", { ascending: false }).limit(300);
-    if (st === "active") query = query.in("status", ACTIVE);
-    else if (st !== "all") query = query.eq("status", st);
-    if (q) query = query.or(`lot_number.ilike.*${q}*,customer_name.ilike.*${q}*,customer_phone.ilike.*${q}*`);
-    const { data, error } = await query;
-    const list = $("#list");
-    if (error) { list.innerHTML = `<p class="empty">Could not load: ${esc(error.message)}</p>`; return; }
-    if (!data.length) { list.innerHTML = `<p class="empty">No devices here yet.${st === "active" && !q ? " Log a new drop-off to get started." : ""}</p>`; return; }
-    list.innerHTML = data.map(r => `
-      <button class="row" data-id="${r.id}">
-        <span class="ph" data-photo="${esc(r.photos?.[0] || "")}">${r.photos?.length ? "" : ICON[r.device_type] || "🔧"}</span>
-        <span><b>${esc(r.lot_number)}</b><small>${esc(r.customer_name)} · ${esc(r.customer_phone)}</small></span>
-        <span class="c3"><b style="font-weight:400">${esc(r.device_type)}</b><small>${esc([r.brand, r.model].filter(Boolean).join(" ") || "—")}</small></span>
-        <span class="date"><small>${esc(fmtDate(r.created_at))}</small>${r.expected_date && ACTIVE.includes(r.status) ? `<small>Due ${esc(fmtDay(r.expected_date))}</small>` : ""}</span>
-        <span class="badge s-${r.status}">${STATUS[r.status]}</span>
-      </button>`).join("");
-    $$(".row", list).forEach(b => b.addEventListener("click", () => openLog(b.dataset.id)));
-    const paths = data.map(r => r.photos?.[0]).filter(Boolean);
-    if (paths.length) {
-      const urls = await signUrls(paths);
-      const map = new Map(paths.map((p, i) => [p, urls[i]]));
-      $$("[data-photo]", list).forEach(el => { const u = map.get(el.dataset.photo); if (u) el.style.backgroundImage = `url("${u}")`; });
-    }
-  };
-  $("#q").addEventListener("input", () => { clearTimeout(listTimer); listTimer = setTimeout(loadList, 300); });
-  $("#statusFilter").addEventListener("change", loadList);
-  $("#refreshList").addEventListener("click", loadList);
-
-  /* ---------------- detail drawer ---------------- */
-  let current = null;
-  const openLog = async id => {
-    const { data: r, error } = await sb.from("device_logs").select("*").eq("id", id).single();
-    if (error) return toast(error.message, true);
-    current = r;
-    renderDrawer(r);
-    openDrawer();
-  };
-
-  const renderDrawer = async r => {
-    $("#dLot").textContent = r.lot_number;
-    const body = $("#dBody");
-    const due = Number(r.final_cost ?? r.estimated_cost ?? 0) - Number(r.advance_paid || 0);
-    body.innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge s-${r.status}">${STATUS[r.status]}</span><span class="muted" style="font-size:12.5px">Logged ${esc(fmtDate(r.created_at))}${r.created_by ? " by " + esc(r.created_by) : ""}</span></div>
-
-      <div><p class="section-label">Photos</p>
-        <div class="photo-grid" id="dPhotos">
-          <button type="button" class="photo-add" data-cam="log"><span>📷</span>Add photo</button>
-          <label class="photo-add"><span>⬆️</span>Upload<input type="file" accept="image/*" multiple hidden data-upload="log"></label>
-        </div>
-      </div>
-
-      <div><p class="section-label">Customer &amp; device</p>
-        <div class="kv">
-          <div><small>Customer</small><span>${esc(r.customer_name)}</span></div>
-          <div><small>Mobile</small><span><a href="tel:${esc(r.customer_phone)}" style="text-decoration:underline">${esc(r.customer_phone)}</a></span></div>
-          <div><small>Device</small><span>${esc(r.device_type)}</span></div>
-          <div><small>Brand / model</small><span>${esc([r.brand, r.model].filter(Boolean).join(" ") || "—")}</span></div>
-          <div><small>Serial no.</small><span>${esc(r.serial_number || "—")}</span></div>
-          <div><small>Accessories</small><span>${esc(r.accessories || "None")}</span></div>
-          <div class="full"><small>Problem reported</small><span>${esc(r.issue)}</span></div>
-          ${r.condition_notes ? `<div class="full"><small>Condition at drop-off</small><span>${esc(r.condition_notes)}</span></div>` : ""}
-          ${r.status === "delivered" ? `<div class="full"><small>Collected</small><span>${esc(fmtDate(r.delivered_at))}${r.collected_by ? " by " + esc(r.collected_by) : ""}</span></div>` : ""}
-        </div>
-      </div>
-
-      <div><p class="section-label">Status</p>
-        <div class="status-pick" id="dStatus">${Object.keys(STATUS).map(s => `<button type="button" data-s="${s}" class="${s === r.status ? "on" : ""}">${STATUS[s]}</button>`).join("")}</div>
-      </div>
-
-      <form id="dForm">
-        <p class="section-label">Costs &amp; notes</p>
-        <div class="two">
-          <div class="field"><label>Estimated cost (₹)</label><input name="estimated_cost" type="number" min="0" value="${r.estimated_cost ?? ""}"></div>
-          <div class="field"><label>Final cost (₹)</label><input name="final_cost" type="number" min="0" value="${r.final_cost ?? ""}"></div>
-          <div class="field"><label>Advance paid (₹)</label><input name="advance_paid" type="number" min="0" value="${r.advance_paid ?? 0}"></div>
-          <div class="field"><label>Expected ready date</label><input name="expected_date" type="date" value="${r.expected_date ?? ""}"></div>
-        </div>
-        <div class="field"><label>Technician notes (internal)</label><textarea name="technician_notes" rows="3" placeholder="Diagnosis, parts used, tests done…">${esc(r.technician_notes || "")}</textarea></div>
-        <div class="row-btns end"><button class="btn btn-dark" type="submit">Save changes</button></div>
-      </form>
-
-      ${r.status !== "delivered" && r.status !== "cancelled" ? `<div class="due"><span>Balance due on pickup</span><b>${money(Math.max(0, due))}</b></div>` : ""}
-
-      <div><p class="section-label">Receipt</p>
-        <input id="dReceipt" type="file" accept="application/pdf,image/*">
-        <div class="row-btns" style="margin-top:8px">
-          <button type="button" class="btn btn-orange btn-sm" id="dReceiptSave">Save &amp; send on WhatsApp</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="dReceiptAgain" hidden>Send saved receipt again</button>
-        </div>
-      </div>
-
-      <div><p class="section-label">Actions</p>
-        <div class="row-btns" style="margin-top:0">
-          <button class="btn btn-ghost btn-sm" id="dPrint">🖨 Reprint slip</button>
-          <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${waLink(r, r.status === "ready" ? "ready" : "status")}">WhatsApp ${r.status === "ready" ? "“ready” message" : "status update"}</a>
-          ${r.status !== "delivered" ? `<button class="btn btn-orange btn-sm" id="dDeliver">Hand over &amp; mark delivered</button>` : ""}
-          ${me.owner ? `<button class="btn btn-danger btn-sm" id="dDelete">Delete log</button>` : ""}
-        </div>
-      </div>
-
-      <div><p class="section-label">History</p><ul class="timeline" id="dHistory"><li><small>Loading…</small></li></ul></div>`;
-
-    // receipt
-    $("#dReceiptSave").addEventListener("click", async e => {
-      const file = $("#dReceipt").files[0], btn = e.currentTarget;
-      if (!file) return toast("Choose the receipt file first", true);
-      if (receiptProblem(file)) return toast(receiptProblem(file), true);
-      const wa = holdTab();
-      btn.disabled = true;
-      try {
-        const url = await receiptLink(await uploadReceipt(r.id, file));
-        $("#dReceipt").value = "";
-        $("#dReceiptAgain").hidden = false;
-        toast("Receipt saved");
-        sendTab(wa, waLink(r, "receipt", url));
-      } catch (err) {
-        wa?.close(); toast("Could not save receipt: " + (err.message || err), true);
-      } finally { btn.disabled = false; }
+  /* ---------- Entry list ---------- */
+  function entryStatus(e) {
+    const all = (...s) => e.machines.every(m => s.includes(m.status));
+    if (all("Delivered")) return "Delivered";
+    if (all("Ready", "Delivered")) return "Ready";
+    if (e.machines.some(m => m.status === "In Progress" || m.status === "Ready")) return "In Progress";
+    return "Received";
+  }
+  function renderEntries() {
+    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="chip${filterStatus === s ? " on" : ""}" data-status="${s}">${s}</button>`).join("");
+    const q = $("entrySearch").value.trim().toLowerCase(), list = entries();
+    $("entryCount").textContent = list.length;
+    const shown = list.filter(e => {
+      if (filterStatus !== "All" && entryStatus(e) !== filterStatus) return false;
+      return !q || [e.jobNo, e.name, e.mobile, ...e.machines.flatMap(m => [m.type, m.make, m.model, m.serial])].join(" ").toLowerCase().includes(q);
     });
-    $("#dReceiptAgain").addEventListener("click", async () => {
-      const wa = holdTab();
-      try {
-        const last = (await receiptPaths(r.id)).pop();
-        sendTab(wa, waLink(r, "receipt", await receiptLink(last)));
-      } catch (err) { wa?.close(); toast("Could not open receipt: " + (err.message || err), true); }
-    });
-    const againBtn = $("#dReceiptAgain");
-    receiptPaths(r.id).then(p => { againBtn.hidden = !p.length; }).catch(() => {});
+    $("entryList").innerHTML = shown.length ? shown.map(e => `
+      <article class="card entry">
+        <div class="entry-head"><div><small>${esc(e.jobNo)}</small><h3>${esc(e.name)}</h3></div>${badge(entryStatus(e))}</div>
+        <p class="muted">${esc(e.mobile)} · ${esc(e.date)} · ${e.machines.length} machine(s)</p>
+        ${e.machines.map((m, i) => `<div class="entry-machine">
+          <div class="entry-head"><b>${i + 1}. ${esc(machineName(m))}</b>${badge(m.status)}</div>
+          ${m.serial ? `<small>Serial: ${esc(m.serial)}</small>` : ""}
+          <p>${esc(m.problem)}</p>
+          ${m.accessories && m.accessories.length ? `<small>Accessories: ${esc(m.accessories.join(", "))}</small>` : ""}
+        </div>`).join("")}
+        ${sendButtons(e, "पुन्हा WhatsApp वर पाठवा / Send Again on WhatsApp")}
+        <div class="row-btns">
+          <button type="button" class="btn btn-outline btn-sm" data-act="edit" data-id="${e.id}">बदला / Edit</button>
+          <button type="button" class="btn btn-danger btn-sm" data-act="delete" data-id="${e.id}">काढा / Delete</button>
+        </div>
+      </article>`).join("") : '<p class="empty">नोंदी नाहीत / No entries found.</p>';
+  }
 
-    // photos
-    const grid = $("#dPhotos");
-    if (r.photos?.length) {
-      const urls = await signUrls(r.photos);
-      urls.forEach((u, i) => {
-        if (!u) return;
-        const d = document.createElement("div");
-        d.className = "thumb";
-        d.innerHTML = `<img src="${u}" alt="Device photo ${i + 1}" loading="lazy">`;
-        d.addEventListener("click", () => lightbox(u));
-        grid.appendChild(d);
-      });
-    }
-
-    $$("#dStatus button").forEach(b => b.addEventListener("click", () => updateLog({ status: b.dataset.s })));
-    $("#dForm").addEventListener("submit", e => {
-      e.preventDefault();
-      const f = e.target, n = v => v === "" ? null : Number(v);
-      updateLog({
-        estimated_cost: n(f.estimated_cost.value), final_cost: n(f.final_cost.value),
-        advance_paid: n(f.advance_paid.value) ?? 0, expected_date: f.expected_date.value || null,
-        technician_notes: f.technician_notes.value.trim() || null
-      });
-    });
-    $("#dPrint").addEventListener("click", () => printSlip(r));
-    $("#dDeliver")?.addEventListener("click", () => deliver(r));
-    $("#dDelete")?.addEventListener("click", async () => {
-      if (!confirm(`Permanently delete ${r.lot_number} and its photos? This cannot be undone.`)) return;
-      const files = [...(r.photos || []), ...await receiptPaths(r.id).catch(() => [])];
-      if (files.length) await sb.storage.from(BUCKET).remove(files);
-      const { error } = await sb.from("device_logs").delete().eq("id", r.id);
-      if (error) return toast(error.message, true);
-      toast("Deleted " + r.lot_number); closeDrawer(); loadList();
-    });
-
-    // history
-    const { data: ev } = await sb.from("device_events").select("status,created_at,created_by").eq("log_id", r.id).order("created_at");
-    $("#dHistory").innerHTML = (ev || []).map(e => `<li><span>${STATUS[e.status] || esc(e.status)}</span><small>${esc(fmtDate(e.created_at))}${e.created_by ? " · " + esc(e.created_by.split("@")[0]) : ""}</small></li>`).join("") || "<li><small>No history</small></li>";
-  };
-
-  const updateLog = async patch => {
-    const { data, error } = await sb.from("device_logs").update(patch).eq("id", current.id).select().single();
-    if (error) return toast(error.message, true);
-    current = data;
-    toast(patch.status ? `Status: ${STATUS[patch.status]}` : "Saved");
-    renderDrawer(data);
-    loadList();
-    if (patch.status === "ready" && confirm("Send the customer a WhatsApp message that their device is ready?")) {
-      window.open(waLink(data, "ready"), "_blank", "noopener");
-    }
-  };
-
-  const addPhotosToLog = async (r, blobs) => {
-    toast("Uploading photo…");
+  /* ---------- Contacts ---------- */
+  const usable = c => c.name && last10(c.mobile).length === 10;
+  function parseVCF(text) {
+    return text.replace(/\r?\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).map(card => {
+      // "item1.TEL;type=CELL:..." is how iPhone writes custom-labelled fields
+      const field = key => { const m = card.match(new RegExp("^(?:[\\w-]+\\.)?" + key + "(?:;[^:\\r\\n]*)?:(.+)$", "im")); return m ? m[1].trim() : ""; };
+      let name = field("FN");
+      if (!name) { const n = field("N").split(";"); name = ((n[1] || "") + " " + (n[0] || "")).trim(); }
+      return { name, mobile: field("TEL").replace(/[^\d+]/g, ""), email: field("EMAIL"), address: field("ADR").split(";").filter(p => p.trim()).join(", ") };
+    }).filter(usable);
+  }
+  function parseCSV(text) {
+    const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(r => r.trim()); if (!rows.length) return [];
+    const splitRow = r => {
+      const out = []; let cur = "", q = false;
+      for (let i = 0; i < r.length; i++) {
+        const c = r[i];
+        if (c === '"') { if (q && r[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+        else if (c === "," && !q) { out.push(cur); cur = ""; }
+        else cur += c;
+      }
+      out.push(cur); return out.map(s => s.trim());
+    };
+    const head = splitRow(rows[0]).map(h => h.toLowerCase());
+    const hasHead = head.some(h => /name|mobile|phone|email|address/.test(h));
+    const idx = { name: 0, mobile: 1, email: 2, address: 3 };
+    if (hasHead) head.forEach((h, i) => { if (/name/.test(h)) idx.name = i; else if (/mobile|phone|tel/.test(h)) idx.mobile = i; else if (/email/.test(h)) idx.email = i; else if (/address/.test(h)) idx.address = i; });
+    return rows.slice(hasHead ? 1 : 0).map(r => {
+      const c = splitRow(r);
+      return { name: c[idx.name] || "", mobile: (c[idx.mobile] || "").replace(/[^\d+]/g, ""), email: c[idx.email] || "", address: c[idx.address] || "" };
+    }).filter(usable);
+  }
+  async function importContacts() {
+    const f = $("contactFile").files[0];
+    if (!f) { showMsg("contactMsg", "आधी फाइल निवडा / Please choose a .vcf or .csv file first.", false); return; }
     try {
-      const paths = await uploadPhotos(r.id, blobs);
-      const { data: fresh } = await sb.from("device_logs").select("photos").eq("id", r.id).single();
-      const { data, error } = await sb.from("device_logs").update({ photos: [...(fresh?.photos || []), ...paths] }).eq("id", r.id).select().single();
-      if (error) throw error;
-      toast("Photo added");
-      if (current && current.id === r.id) { current = data; renderDrawer(data); }
-      if ($("#tab-pickup").classList.contains("on")) findPickup(data.lot_number);
-    } catch (e) { toast(e.message || "Upload failed", true); }
-  };
+      const text = await f.text();
+      const incoming = /\.csv$/i.test(f.name) ? parseCSV(text) : parseVCF(text);
+      if (!incoming.length) throw new Error("फाइलमध्ये संपर्क सापडले नाहीत / No contacts found in file.");
+      const map = new Map(contacts().map(c => [last10(c.mobile), c]));
+      let added = 0, updated = 0;
+      incoming.forEach(c => {
+        const k = last10(c.mobile), old = map.get(k);
+        if (old) { map.set(k, { name: c.name || old.name, mobile: c.mobile, email: c.email || old.email, address: c.address || old.address }); updated++; }
+        else { map.set(k, c); added++; }
+      });
+      store("its_contacts", [...map.values()]); updateContactCount();
+      showMsg("contactMsg", `झाले ✓ नवीन / New: ${added}, अद्ययावत / Updated: ${updated}, एकूण / Total: ${map.size}`, true);
+    } catch (err) { showMsg("contactMsg", "आयात अयशस्वी / Import failed: " + err.message, false); }
+  }
+  function updateContactCount() { $("contactCount").textContent = contacts().length; }
 
-  const deliver = async r => {
-    const who = prompt(`Hand over ${r.lot_number}.\n\nName of person collecting (leave as-is if the customer):`, r.customer_name);
-    if (who === null) return;
-    let final = r.final_cost;
-    if (final === null || final === undefined) {
-      const v = prompt("Final amount charged (₹). Leave blank if not applicable:", r.estimated_cost ?? "");
-      if (v === null) return;
-      final = v === "" ? null : Number(v);
-    }
-    const { data, error } = await sb.from("device_logs").update({ status: "delivered", collected_by: who.trim() || r.customer_name, final_cost: final }).eq("id", r.id).select().single();
-    if (error) return toast(error.message, true);
-    toast(`${r.lot_number} delivered ✓`);
-    if (current && current.id === r.id) { current = data; renderDrawer(data); }
-    loadList();
-    if ($("#tab-pickup").classList.contains("on")) findPickup(data.lot_number);
-  };
-
-  /* ---------------- pickup ---------------- */
-  const findPickup = async lotRaw => {
-    let lot = String(lotRaw).trim().toUpperCase().replace(/\s+/g, "");
-    if (/^\d+$/.test(lot)) lot = "ITS-" + lot;
-    $("#pickupLot").value = lot;
-    const out = $("#pickupResult");
-    const { data: r, error } = await sb.from("device_logs").select("*").ilike("lot_number", lot).maybeSingle();
-    if (error) { out.innerHTML = `<p class="empty">${esc(error.message)}</p>`; return; }
-    if (!r) { out.innerHTML = `<div class="card pickup-card"><p class="empty" style="padding:20px 0">No device found for <b>${esc(lot)}</b>. Check the number, or search by name/phone in Devices.</p></div>`; return; }
-    const due = Number(r.final_cost ?? r.estimated_cost ?? 0) - Number(r.advance_paid || 0);
-    const urls = r.photos?.length ? await signUrls(r.photos) : [];
-    out.innerHTML = `
-      <div class="card pickup-card stack">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-          <div><small class="muted">Lot number</small><h2 style="font-size:34px">${esc(r.lot_number)}</h2></div>
-          <span class="badge s-${r.status}">${STATUS[r.status]}</span>
-        </div>
-        ${r.status === "delivered" ? `<div class="warn">Already delivered on ${esc(fmtDate(r.delivered_at))}${r.collected_by ? " to " + esc(r.collected_by) : ""}.</div>` :
-          r.status !== "ready" ? `<div class="warn">This device is not marked “Ready for pickup” yet (current: ${STATUS[r.status]}).</div>` : ""}
-        <div class="kv">
-          <div><small>Customer</small><span>${esc(r.customer_name)}</span></div>
-          <div><small>Mobile</small><span>${esc(r.customer_phone)}</span></div>
-          <div><small>Device</small><span>${esc(r.device_type)} · ${esc([r.brand, r.model].filter(Boolean).join(" ") || "—")}</span></div>
-          <div><small>Accessories to return</small><span>${esc(r.accessories || "None")}</span></div>
-          <div class="full"><small>Condition at drop-off</small><span>${esc(r.condition_notes || "—")}</span></div>
-        </div>
-        <div><p class="section-label">Drop-off photos (verify it's the same device)</p>
-          <div class="photo-grid">${urls.map((u, i) => u ? `<div class="thumb" data-src="${u}"><img src="${u}" alt="Photo ${i + 1}"></div>` : "").join("") || '<p class="muted">No photos were taken.</p>'}</div>
-        </div>
-        ${r.status !== "delivered" ? `<div class="due"><span>Balance to collect</span><b>${money(Math.max(0, due))}</b></div>
-        <div class="row-btns end" style="margin-top:0"><button class="btn btn-ghost" id="pOpen">Open full log</button><button class="btn btn-orange btn-lg" id="pDeliver">Hand over &amp; mark delivered</button></div>` :
-        `<div class="row-btns end" style="margin-top:0"><button class="btn btn-ghost" id="pOpen">Open full log</button></div>`}
-      </div>`;
-    $$("[data-src]", out).forEach(t => t.addEventListener("click", () => lightbox(t.dataset.src)));
-    $("#pOpen")?.addEventListener("click", () => openLog(r.id));
-    $("#pDeliver")?.addEventListener("click", () => deliver(r));
-  };
-  $("#pickupForm").addEventListener("submit", e => { e.preventDefault(); findPickup($("#pickupLot").value); });
-
-  /* ---------------- staff ---------------- */
-  const loadStaff = async () => {
-    const { data, error } = await sb.from("staff").select("*").order("created_at");
-    const list = $("#staffList");
-    if (error) { list.innerHTML = `<p class="empty">${esc(error.message)}</p>`; return; }
-    list.innerHTML = data.map(s => `
-      <div class="row" style="grid-template-columns:1fr auto auto;cursor:default">
-        <span><b>${esc(s.name || s.email.split("@")[0])}</b><small>${esc(s.email)}</small></span>
-        <span class="badge ${s.role === "owner" ? "s-ready" : ""}">${s.role === "owner" ? "Owner" : "Staff"}</span>
-        ${s.role !== "owner" ? `<button class="btn btn-danger btn-sm" data-rm="${esc(s.email)}">Remove</button>` : "<span></span>"}
-      </div>`).join("");
-    $$("[data-rm]", list).forEach(b => b.addEventListener("click", async () => {
-      if (!confirm(`Remove ${b.dataset.rm}? They will no longer be able to use the logger.`)) return;
-      const { error } = await sb.from("staff").delete().eq("email", b.dataset.rm);
-      if (error) return toast(error.message, true);
-      toast("Removed"); loadStaff();
-    }));
-  };
-  $("#staffForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const email = $("#staffEmail").value.trim().toLowerCase();
-    const name = $("#staffName").value.trim() || null;
-    const { error } = await sb.from("staff").insert({ email, name, role: "staff" });
-    if (error) return toast(/duplicate/i.test(error.message) ? "That email is already staff" : error.message, true);
-    e.target.reset(); toast("Staff added. They can now create an account with this email."); loadStaff();
+  $("contactSearch").addEventListener("input", function () {
+    const q = this.value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), seen = new Set();
+    hits = q.length < 2 ? [] : [...contacts(), ...entries()].filter(c => {
+      const k = last10(c.mobile);
+      if (seen.has(k) || !(c.name.toLowerCase().includes(q) || (digits && c.mobile.replace(/\D/g, "").includes(digits)))) return false;
+      seen.add(k); return true;
+    }).slice(0, 8);
+    $("searchResults").innerHTML = hits.map((c, i) => `<button type="button" class="hit" data-hit="${i}"><b>${esc(c.name)}</b><small>${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</small></button>`).join("");
   });
+  $("searchResults").addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-hit]"); if (!btn) return;
+    const c = hits[Number(btn.dataset.hit)];
+    $("custName").value = c.name; $("custMobile").value = c.mobile; $("custEmail").value = c.email || ""; $("custAddress").value = c.address || "";
+    $("searchResults").innerHTML = ""; $("contactSearch").value = c.name;
+  });
+
+  /* ---------- Wiring ---------- */
+  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => showTab(t.dataset.tab)));
+  document.addEventListener("click", ev => {
+    const btn = ev.target.closest("[data-act]"); if (!btn) return;
+    const id = Number(btn.dataset.id);
+    if (btn.dataset.act === "wa") { const e = findEntry(id); if (e) openWhatsApp(e); }
+    else if (btn.dataset.act === "copy") copyReceipt(id);
+    else if (btn.dataset.act === "edit") editEntry(id);
+    else if (btn.dataset.act === "delete") deleteEntry(id);
+  });
+  $("filters").addEventListener("click", ev => { const b = ev.target.closest("[data-status]"); if (b) { filterStatus = b.dataset.status; renderEntries(); } });
+  $("entrySearch").addEventListener("input", renderEntries);
+  $("entryForm").addEventListener("submit", ev => ev.preventDefault());
+  $("addMachineBtn").addEventListener("click", () => addMachine());
+  $("saveSend").addEventListener("click", () => saveEntry(true));
+  $("saveOnly").addEventListener("click", () => saveEntry(false));
+  $("cancelEdit").addEventListener("click", () => { resetForm(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  $("importBtn").addEventListener("click", importContacts);
+  // Another tab of the logger saved something: keep the list and counts current.
+  window.addEventListener("storage", () => { renderEntries(); updateContactCount(); });
+
+  addMachine(); updateContactCount(); renderEntries();
 })();
