@@ -113,6 +113,17 @@
     list.style.maxHeight = Math.max(200, (up ? above : below) - 14) + "px";
   }, true);
 
+  /* ---------- Dates ----------
+     Tapping anywhere on a date opens the calendar; dates are not typed. */
+  document.addEventListener("click", ev => {
+    if (ev.target.matches('input[type="date"]')) try { ev.target.showPicker(); } catch { /* the browser opens its own calendar */ }
+  });
+  document.addEventListener("keydown", ev => {
+    if (!ev.target.matches('input[type="date"]') || ["Tab", "Escape"].includes(ev.key)) return;
+    ev.preventDefault();
+    if (ev.key === "Enter" || ev.key === " ") try { ev.target.showPicker(); } catch { /* no calendar to open */ }
+  });
+
   /* ---------- UI helpers ---------- */
   function showTab(name) {
     if (name === "new" && $("entryForm").hidden) resetForm(); // the last receipt was showing
@@ -862,8 +873,6 @@
 
   /* ---------- Reports (assets/js/reports.js makes the files) ---------- */
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // 2026-12-31
-  const RANGES = { "All dates": () => ["", ""], "Today": () => [today(), today()], "This month": () => [today().slice(0, 8) + "01", today()], "This year": () => [today().slice(0, 5) + "01-01", today()] };
-  const CUSTOM = "Choose dates";
   function currentReport() {
     const from = $("rFrom").value, to = $("rTo").value, client = $("rClient").value.trim().toLowerCase(), serial = $("rSerial").value.trim().toLowerCase();
     const status = $("rStatus").value, type = $("rType").value, digits = client.replace(/\D/g, "");
@@ -883,7 +892,6 @@
   }
   function renderReport() {
     const report = currentReport(), { count, jobs, estimate, received } = report.total;
-    $("rDates").hidden = $("rRange").value !== CUSTOM;
     const on = ["rClient", "rSerial", "rStatus", "rType"].filter(id => $(id).value.trim()).length;
     $("rMore").textContent = "More filters" + (on ? ` (${on} on)` : "");
     $("rSummary").textContent = count ? `${count} ${count === 1 ? "machine" : "machines"}, ${jobs} ${jobs === 1 ? "job" : "jobs"}. Total estimate ${rupees(estimate)}. Received ${rupees(received)}` : "No machines match these filters.";
@@ -899,8 +907,6 @@
     finally { preparing = false; $("rDownloadName").textContent = "Download"; }
   }
   $("rBy").innerHTML = Object.entries(window.ITSReports.GROUPS).map(([key, g]) => `<option value="${key}">${g.label}</option>`).join("");
-  $("rRange").innerHTML = options([...Object.keys(RANGES), CUSTOM]);
-  $("rRange").addEventListener("input", ev => { const get = RANGES[ev.target.value]; if (get) [$("rFrom").value, $("rTo").value] = get(); }); // the form then redraws the report
   $("rStatus").innerHTML = '<option value="">All</option>' + options(STATUSES);
   $("rType").innerHTML = '<option value="">All</option>' + options(TYPES);
   $("reportForm").addEventListener("input", renderReport);
