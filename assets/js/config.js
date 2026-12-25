@@ -8,7 +8,7 @@ window.ITS_CONFIG = {
     phoneDisplay: "098223 31168",
     phoneIntl: "+919822331168",
     whatsapp: "919822331168",
-    address: "6, Shivam Housing Society, 355, Narpatgiri Chowk, Somwar Peth, Pune, Maharashtra 411011",
+    address: "355, Somwar Peth, Pavitra Enclave Co-Op Soc., Shop No.06, Narpatgiri Chowk, Opp. Ladkat Petrol Pump, Pune - 411011",
     hours: "Mon – Sat, 10:00 am – 7:00 pm",
     site: "https://itspune.in",
     maps: "https://www.google.com/maps/search/?api=1&query=I+T+Solutions+Narpatgiri+Chowk+Somwar+Peth+Pune+411011"

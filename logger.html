@@ -11,8 +11,8 @@
   <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/logger.css?v=11">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/logger.css?v=12">
 </head>
 <body>
 <header>
@@ -23,6 +23,7 @@
   <button type="button" class="on" data-tab="new" aria-current="page">New</button>
   <button type="button" data-tab="log">Status</button>
   <button type="button" data-tab="list">Entries</button>
+  <button type="button" data-tab="reports">Reports</button>
   <button type="button" data-tab="contacts">Contacts</button>
 </nav>
 
@@ -68,7 +69,9 @@
         <div id="formMsg" class="msg" role="alert"></div>
         <button type="button" class="primary" id="saveOnly">Save Only</button>
         <button type="button" class="wa" id="saveSend">Save &amp; Send on WhatsApp</button>
+        <button type="button" class="ghost" id="clearForm">Clear Form</button>
         <button type="button" class="ghost" id="cancelEdit" hidden>Cancel Edit</button>
+        <button type="button" class="danger" id="deleteEdit" hidden>Delete Entry</button>
       </div>
     </form>
   </section>
@@ -89,6 +92,32 @@
     <div id="entryList"></div>
   </section>
 
+  <!-- REPORTS -->
+  <section class="panel" id="tab-reports" hidden>
+    <h1>Reports</h1>
+    <form class="card" id="reportForm" autocomplete="off">
+      <label for="rBy">Report by</label>
+      <select id="rBy"></select>
+      <div class="legend">Dates</div>
+      <div class="filters" id="rRanges"></div>
+      <div class="row pair dates">
+        <label>From<input id="rFrom" type="date"></label>
+        <label>To<input id="rTo" type="date"></label>
+      </div>
+      <label for="rClient">Client</label><input id="rClient" type="search" placeholder="Name or mobile (all clients)">
+      <label for="rSerial">Serial no.</label><input id="rSerial" type="search" placeholder="All serial numbers">
+      <label for="rStatus">Status</label><select id="rStatus"></select>
+      <label for="rType">Machine type</label><select id="rType"></select>
+      <button type="reset" class="ghost">Clear Filters</button>
+    </form>
+    <div class="card">
+      <h2 id="rSummary" role="status"></h2>
+      <div class="row pair"><button type="button" class="primary" id="rPdf">Download PDF</button><button type="button" class="wa" id="rExcel">Download Excel</button></div>
+      <div id="rMsg" class="msg" role="alert"></div>
+      <div id="rTable" class="table" tabindex="0" role="region" aria-label="Report"></div>
+    </div>
+  </section>
+
   <!-- CONTACTS -->
   <section class="panel" id="tab-contacts" hidden>
     <h1>Contacts (<span id="contactCount">0</span> numbers)</h1>
@@ -104,10 +133,11 @@
 <dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
 <div class="toast" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/js/config.js?v=3"></script>
-<script src="assets/js/nameplate.js?v=3"></script>
+<script src="assets/js/config.js?v=4"></script>
+<script src="assets/js/nameplate.js?v=4"></script>
 <script src="assets/js/problems.js?v=1"></script>
-<script src="assets/js/delivery.js?v=1"></script>
-<script src="assets/js/logger.js?v=12"></script>
+<script src="assets/js/delivery.js?v=2"></script>
+<script src="assets/js/reports.js?v=1"></script>
+<script src="assets/js/logger.js?v=13"></script>
 </body>
 </html>

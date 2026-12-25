@@ -232,7 +232,7 @@ window.ITSDelivery = (() => {
       y += 28;
       const name = [m.type, [m.make, m.model].filter(Boolean).join(" ")].filter(Boolean).join(" — ");
       text(name || "Machine", { ...box, size: 44, weight: 600 });
-      const rows = [["Serial no.", m.serial], ["Repair / problem", m.problem], ["Accessories returned", (m.accessories || []).filter(Boolean).join(", ")]];
+      const rows = [["Serial no.", m.serial], ["Problem reported by customer", m.problem], ["Accessories returned", (m.accessories || []).filter(Boolean).join(", ")]];
       for (const [label, value] of rows) if (String(value || "").trim()) { y += 12; field(label, value, { ...box, size: 38, weight: 400 }); }
       y += 28; height = y - top; y += 24;
     }
@@ -254,7 +254,7 @@ window.ITSDelivery = (() => {
     text("Receiver's signature", { size: 30, color: MUTED });
 
     y += 40; rule(PAD, INNER, LINE, 2); y += 24;
-    text("6 Shivam Housing Society, 355 Narpatgiri Chowk, Somwar Peth, Pune 411011", { size: 30, color: MUTED, center: true });
+    text(window.ITS_CONFIG.business.address, { size: 30, color: MUTED, center: true });
     y += 8;
     text("98223 31168 · Mon–Sat 10 AM–7 PM", { size: 32, weight: 500, center: true });
     y += 44;

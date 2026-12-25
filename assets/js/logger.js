@@ -7,6 +7,7 @@
   const STATUSES = ["Received", "Estimate Cost", "In Progress", "Ready", "Delivered"];
   const statusClass = s => "s-" + String(s).toLowerCase().replace(/\W/g, "");
   const NEW_TITLE = "New Entry";
+  const CHECKING_CHARGES = 250; // rupees
 
   const cfg = window.ITS_CONFIG;
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
@@ -79,7 +80,7 @@
   }
 
   /* ---------- Status history ----------
-     Each machine keeps log: [{ status, at, delivery, estimate, note }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees and note what it is for. Entries saved before this existed have none, so
+     Each machine keeps log: [{ status, at, delivery, estimate, note, days }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees, note the diagnosis and days the repair time. Entries saved before this existed have none, so
      their history starts at the entry date; a later status is listed without a date (at: null). */
   function history(e, m) {
     if (m.log && m.log.length) return m.log;
@@ -108,7 +109,8 @@
 
   /* ---------- Receipt ---------- */
   const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
-  const lastEstimate = m => (m.log || []).filter(h => h.estimate).pop() || { estimate: "", note: "" };
+  const lastEstimate = m => (m.log || []).filter(h => h.estimate).pop() || { estimate: "", note: "", days: "" };
+  const dayText = n => n + (Number(n) === 1 ? " day" : " days");
   function normalizeNumber(raw) {
     let d = String(raw || "").replace(/\D/g, "");
     if (d.length === 11 && d[0] === "0") d = d.slice(1);
@@ -124,19 +126,20 @@
     e.machines.forEach((m, i) => {
       lines.push("", "Machine " + (i + 1) + ": " + machineName(m));
       if (m.serial) lines.push("Serial No: " + m.serial);
-      lines.push("Problem: " + m.problem);
+      lines.push("Problem reported by customer: " + m.problem);
       if (m.accessories && m.accessories.length) lines.push("Accessories given: " + m.accessories.join(", "));
-      const { estimate, note } = lastEstimate(m);
-      if (estimate) lines.push("Estimated cost: " + rupees(estimate));
-      if (note) lines.push("Estimate details: " + note);
+      const { estimate, note, days } = lastEstimate(m);
+      if (note) lines.push("Diagnosis: " + note);
+      if (estimate) lines.push("Estimate: " + rupees(estimate));
+      if (days) lines.push("Estimated repair time: " + dayText(days));
       lines.push("Status: " + m.status);
     });
-    lines.push("", "Checking Charges: Rs. 200", "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011", "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
+    lines.push("", `Checking/Investigation/Diagnosis Charges: ₹${CHECKING_CHARGES}/-`, "I T Solutions, " + cfg.business.address, "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
     return lines.join("\n");
   }
   function smsText(e) {
     const ms = e.machines.map(m => [m.type, makeModel(m)].filter(Boolean).join(" ")).join(", ");
-    return "I T Solutions: Machine received. Job " + e.jobNo + " (" + ms + "). Checking charges Rs.200. Somwar Peth, Pune. Ph 9822331168, Mon-Sat 10-7.";
+    return "I T Solutions: Machine received. Job " + e.jobNo + " (" + ms + "). Checking/Diagnosis charges Rs." + CHECKING_CHARGES + ". Somwar Peth, Pune. Ph 9822331168, Mon-Sat 10-7.";
   }
 
   /* ---------- WhatsApp ----------
@@ -161,6 +164,7 @@
     return tab;
   }
 
+  const editDelete = e => `<div class="row pair"><button type="button" class="outline" data-act="edit" data-id="${e.id}">Edit Entry</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">Delete Entry</button></div>`;
   function sendButtons(e, label) {
     const n = normalizeNumber(e.mobile);
     let html = "";
@@ -196,15 +200,27 @@
       <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
       <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
       <label>Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
-      <div class="legend">Problem in machine * <span class="small">(tap to select)</span></div>
-      <div class="mProblem" role="group" aria-label="Problem in machine"></div>
+      <div class="legend">Problem reported by customer * <span class="small">(tap to select)</span></div>
+      <div class="mProblem" role="group" aria-label="Problem reported by customer"></div>
       <label>Other details on the sticker<textarea class="mDetails" rows="3" placeholder="Filled from the photo">${esc(m.details)}</textarea></label>
       <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
       <div class="accChips mAcc"></div>
       <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
       <label>Status<select class="mStatus">${options(STATUSES.filter(s => !["Estimate Cost", "Delivered"].includes(s) || m.status === s), m.status)}</select></label>
       <p class="small">For Estimate Cost and Delivered, use the Status tab after saving.</p>
-      <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
+      <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="ghost smallbtn" data-m="clear">Clear Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
+  }
+  // Puts a × at the end of every text box; the styles show it only when something is typed.
+  function addClearButtons(root) {
+    root.querySelectorAll("input:not([type=file]), textarea").forEach(el => {
+      const name = el.getAttribute("aria-label") || (el.labels[0] ? el.labels[0].firstChild.textContent : "").replace("*", "").trim();
+      const wrap = document.createElement("span"), btn = document.createElement("button");
+      wrap.className = "clearable"; btn.type = "button"; btn.className = "clear"; btn.textContent = "×";
+      btn.setAttribute("aria-label", "Clear " + name); el.setAttribute("aria-label", name);
+      el.placeholder = el.placeholder || " "; // :placeholder-shown needs one
+      btn.addEventListener("click", () => { el.value = ""; el.dispatchEvent(new Event("input", { bubbles: true })); el.focus(); });
+      el.replaceWith(wrap); wrap.append(el, btn);
+    });
   }
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
   function setAcc(box, acc) {
@@ -221,6 +237,7 @@
     box.innerHTML = machineHTML(m);
     box.dataset.log = JSON.stringify(m.log || []);
     box.problem = window.ITSProblems.mount(box.querySelector(".mProblem"), { type: m.type, value: m.problem });
+    addClearButtons(box);
     $("machines").appendChild(box);
     setAcc(box, m.accessories || []);
     renumber();
@@ -236,6 +253,10 @@
     const box = btn.closest(".machine");
     if (btn.dataset.m === "copy") {
       addMachine({ ...readMachine(box), serial: "", details: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (btn.dataset.m === "clear") {
+      if (!confirm(`Clear everything filled in for ${box.querySelector(".mTitle").textContent}?`)) return;
+      const { status, log } = readMachine(box); // a saved machine keeps its status history
+      box.replaceWith(addMachine({ status, log })); renumber();
     } else if (btn.dataset.m === "remove") {
       if (machineBoxes().length <= 1) { toast("At least one machine is needed."); return; }
       box.remove(); renumber();
@@ -244,7 +265,8 @@
     } else if (btn.dataset.m === "addAcc") {
       const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
     } else if (btn.dataset.m === "useCode") {
-      box.querySelector(".mSerial").value = btn.dataset.code; toast("Serial no. set to " + btn.dataset.code);
+      const model = btn.dataset.to === "model";
+      box.querySelector(model ? ".mModel" : ".mSerial").value = btn.dataset.code; toast((model ? "Model no." : "Serial no.") + " set to " + btn.dataset.code);
     } else if (btn.dataset.m === "acc") {
       const v = btn.dataset.v, acc = getAcc(box);
       setAcc(box, acc.includes(v) ? acc.filter(a => a !== v) : [...acc, v]);
@@ -275,9 +297,13 @@
       box.problem.setType(box.querySelector(".mType").value);
       if (found.details) box.querySelector(".mDetails").value = found.details;
       msg.className = "msg " + (filled.length ? "ok" : "err");
-      msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + (found.serial ? "" : ". Serial no. not found") + ". Please check every letter and number with the photo."
+      msg.textContent = filled.length ? "Filled from photo — " + filled.join(", ") + (found.serial ? "" : ". Serial no. not found") + (found.fromBarcode ? ". Serial no. was read from the barcode." : ".") + " Please check every letter and number with the photo."
         : "Could not find the details. Take the photo closer, straight and in good light, or type them below.";
-      if (found.codes.length) out.insertAdjacentHTML("beforeend", `<div class="legend">${found.serial ? "Serial no. wrong?" : "Serial no."} Tap the correct one:</div><div class="accChips">${found.codes.map(c => `<button type="button" class="chip" data-m="useCode" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>`);
+      const choices = (to, label, now) => {
+        const list = found.codes.filter(c => c !== now).slice(0, 10);
+        return list.length ? `<div class="legend">${label}${now ? " wrong?" : ""} Tap the correct one:</div><div class="accChips">${list.map(c => `<button type="button" class="chip" data-m="useCode" data-to="${to}" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : "";
+      };
+      out.insertAdjacentHTML("beforeend", choices("serial", "Serial no.", found.serial) + choices("model", "Model no.", found.model));
     } catch (err) { msg.className = "msg err"; msg.textContent = err.message || "The photo could not be read. Please try again."; }
     finally { readingPhoto = false; }
   }
@@ -296,7 +322,7 @@
     if (!normalizeNumber(mobile)) { formError("Invalid mobile number. Please enter a 10-digit number."); $("custMobile").focus(); return; }
     const machines = machineBoxes().map(readMachine).map(m => withStatus(m, m.log, m.status));
     const missing = machines.findIndex(m => !m.problem);
-    if (missing >= 0) { formError(`Please enter problem for Machine ${missing + 1}.`); machineBoxes()[missing].problem.focus(); return; }
+    if (missing >= 0) { formError(`Please enter the problem reported by customer for Machine ${missing + 1}.`); machineBoxes()[missing].problem.focus(); return; }
 
     const details = { name, mobile, address: $("custAddress").value.trim(), email: $("custEmail").value.trim(), machines };
     const tab = sendWhatsApp ? holdTab() : null;
@@ -329,7 +355,7 @@
   }
   function setSaving(on) {
     saving = on;
-    ["saveSend", "saveOnly", "cancelEdit"].forEach(id => { $(id).disabled = on; });
+    ["saveSend", "saveOnly", "cancelEdit", "clearForm", "deleteEdit"].forEach(id => { $(id).disabled = on; });
     $("entryForm").classList.toggle("is-saving", on);
   }
   function showAfterSave(e) {
@@ -338,6 +364,7 @@
       <pre>${esc(receiptText(e))}</pre>
       ${sendButtons(e, "Send Receipt on WhatsApp")}
       <button type="button" class="primary" data-act="new">+ New Entry</button>
+      ${editDelete(e)}
       <p class="small">WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
     </div>`;
     $("entryForm").hidden = true;
@@ -350,7 +377,7 @@
     $("entryForm").hidden = false;
     addMachine();
     clearMsg("formMsg");
-    $("cancelEdit").hidden = true;
+    $("cancelEdit").hidden = $("deleteEdit").hidden = true; $("clearForm").hidden = false;
     $("formTitle").textContent = NEW_TITLE;
   }
   function editEntry(id) {
@@ -360,17 +387,20 @@
     $("custName").value = e.name; $("custMobile").value = e.mobile; $("custAddress").value = e.address || ""; $("custEmail").value = e.email || "";
     $("machines").innerHTML = ""; e.machines.forEach(m => addMachine({ ...m, log: history(e, m) }));
     $("formTitle").textContent = "Edit " + e.jobNo;
-    $("cancelEdit").hidden = false;
+    $("cancelEdit").hidden = $("deleteEdit").hidden = false; $("clearForm").hidden = true;
     showTab("new");
   }
   async function deleteEntry(id) {
-    if (saving || !confirm("Delete this entry permanently?")) return;
+    const e = findEntry(id); if (!e || saving) return;
+    const what = e.machines.length > 1 ? `all ${e.machines.length} machines` : machineName(e.machines[0]);
+    if (!confirm(`Delete the complete entry ${e.jobNo}?\n\n${e.name}\n${what}\n\nThis cannot be undone.`)) return;
     try { check(await sb.from("entries").delete().eq("id", id)); }
     catch (err) { toast("Not deleted: " + err.message); return; }
     entryList = entryList.filter(e => e.id !== id);
     // The form or the saved receipt may still show the deleted entry. Leave any other entry being typed alone.
     if (editingId === id || $("afterSave").querySelector(`[data-entry="${id}"]`)) resetForm();
     renderLists();
+    toast("Deleted " + e.jobNo);
   }
 
   /* ---------- Status log: one card per machine ---------- */
@@ -383,17 +413,24 @@
     const shown = all.filter(({ e, m }) => (logStatus === "All" || m.status === logStatus)
       && (!q || [e.jobNo, e.name, e.mobile, m.type, m.make, m.model, m.serial].join(" ").toLowerCase().includes(q)));
     shown.sort((a, b) => (a.m.status === "Delivered") - (b.m.status === "Delivered")); // machines still in the shop first
-    $("logList").innerHTML = shown.map(({ e, m, i }) => `
+    $("logList").innerHTML = shown.map(({ e, m, i }) => { const est = lastEstimate(m); return `
       <article class="card">
         ${statusTag(m.status)}
         <h2>${esc(machineName(m))}</h2>
         <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
-        <p>Problem: ${esc(m.problem)}</p>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
+        <p>Problem reported by customer: ${esc(m.problem)}</p>
+        <div class="facts">
+          ${est.note ? `<div>Diagnosis: ${esc(est.note)}</div>` : ""}
+          ${est.estimate ? `<div>Estimate: ${rupees(est.estimate)}</div>` : ""}
+          ${est.days ? `<div>Estimated repair time: ${dayText(est.days)}</div>` : ""}
+          <div>Status: ${esc(m.status)}</div>
+        </div>
+        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note && h !== est ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
         <div class="legend">Change status</div>
         <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
         <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
-      </article>`).join("") || '<p class="small">No machines found.</p>';
+        ${editDelete(e)}
+      </article>`; }).join("") || '<p class="small">No machines found.</p>';
   }
   // e is the entry as staff saw it: if another device changed it since, nothing is saved.
   async function saveStatus(e, indexes, status, extra) {
@@ -414,19 +451,23 @@
   function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
   function sheetMsg(text) { showMsg("sheetMsg", text, false); $("sheetMsg").scrollIntoView({ block: "nearest" }); }
   function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
-  const machineLines = ms => ms.map(m => (ms.length > 1 ? "- " : "Machine: ") + machineName(m)).join("\n");
-  function statusText(e, ms, status, price, note) {
-    const many = ms.length > 1, it = many ? "machines" : "machine";
-    const say = {
-      "Received": `We have received your ${it} for service. We will message you when the work starts.`,
-      "Estimate Cost": `We have checked your ${it}. The estimated cost is *${price ? rupees(price) : "₹____"}*.${note ? "\n\n*Details:*\n" + note : ""}\n\nWe are waiting for your approval. Please reply YES to approve, and we will start the work.`,
-      "In Progress": `Work on your ${it} is in progress. We will message you when it is ready.`,
-      "Ready": `Good news! Your ${it} ${many ? "are" : "is"} ready. Please collect ${many ? "them" : "it"} from our shop.`,
-      "Delivered": `Your ${it} ${many ? "have" : "has"} been delivered. Thank you for choosing I T Solutions!`
-    }[status];
-    const end = status === "Ready" ? "I T Solutions, 6 Shivam Housing Society, 355 Narpathgiri Chowk, Somwar Peth, Pune 411011\nMon-Sat 10 AM-7 PM | 9822331168"
-      : (status === "Delivered" ? "" : "Check status online: https://itspune.in/track\n") + "I T Solutions, Pune | 9822331168";
-    return `Hello ${e.name},\n\n${say}\n\nJob No: ${e.jobNo}\n${machineLines(ms)}\nStatus: *${status === "Estimate Cost" ? "Waiting for your approval" : status}*\n\n${end}`;
+  // WhatsApp shows *text* in bold, but only within one line.
+  const bold = text => String(text).split("\n").map(l => l.replace(/\*/g, "").trim()).filter(Boolean).map(l => `*${l}*`).join("\n");
+  // Kept short on purpose: only what the customer needs, with the rest on the status page.
+  function statusText(e, ms, status, now) {
+    const lines = ["Job No: " + e.jobNo, "Date: " + e.date];
+    ms.forEach(m => {
+      const { estimate, note, days } = now || lastEstimate(m);
+      if (ms.length > 1) lines.push("");
+      lines.push("Machine: " + (makeModel(m) || m.type));
+      if (m.serial) lines.push("Serial No: " + m.serial);
+      if (note) lines.push(bold("Diagnosis: " + note));
+      if (estimate || now) lines.push(bold("Estimate: " + (estimate ? rupees(estimate) : "₹____")));
+      if (days) lines.push("Estimated repair time: " + dayText(days));
+    });
+    if (ms.length > 1) lines.push("");
+    lines.push(bold("Status: " + (status === "Estimate Cost" ? "Waiting for your approval" : status)), `Status link: ${cfg.business.site}/track?lot=${e.jobNo}`);
+    return lines.join("\n");
   }
 
   function setStatus(id, i, status) {
@@ -436,11 +477,12 @@
     if (status === "Delivered") deliverySheet(e, i); else if (status === "Estimate Cost") estimateSheet(e, i); else messageSheet(e, i, status);
   }
   function estimateSheet(e, i) {
-    const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "" } = lastEstimate(m);
+    const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "", days: oldDays = "" } = lastEstimate(m);
     openSheet(`<h2 id="sheetTitle">Estimate Cost</h2>
-      <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem: ${esc(m.problem)}</p>
-      <label>Estimated price (₹) *<input id="estPrice" class="price" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(old)}" autofocus></label>
-      <label>Description<textarea id="estNote" rows="4" maxlength="1000" placeholder="What is the cost for? Example: New fuser unit 1200, labour 300">${esc(oldNote)}</textarea></label>
+      <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem reported by customer: ${esc(m.problem)}</p>
+      <label class="strong">Diagnosis<textarea id="estNote" rows="4" maxlength="1000" placeholder="What did you find? Example: Fuser unit is worn out and needs to be replaced">${esc(oldNote)}</textarea></label>
+      <label class="strong">Estimate (₹) *<input id="estPrice" class="price" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(old)}"></label>
+      <label class="strong">Estimated days to repair<input id="estDays" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="3" value="${esc(oldDays)}"></label>
       <div id="sheetMsg" class="msg" role="alert"></div>
       <button type="button" class="primary" data-s-act="save">Save Only</button>
       <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
@@ -449,20 +491,23 @@
     // "₹ 1,500" and "Rs. 1500/-" are fine too; 0 means not a price
     const price = () => { const v = $("estPrice").value.replace(/₹|rs\.?|\/-|,|\s/gi, ""); return /^\d{1,8}(\.\d{1,2})?$/.test(v) ? Number(v) : 0; };
     const note = () => $("estNote").value.trim();
+    const days = () => { const v = $("estDays").value.replace(/days?|\s/gi, ""); return /^\d{1,3}$/.test(v) && Number(v) ? Number(v) : ""; };
+    const flat = s => s.replace(/\*/g, "").replace(/\s+/g, " ").trim();
     let written = "";
-    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", price(), note()); }; // keeps a message staff changed
+    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", { estimate: price(), note: note(), days: days() }); }; // keeps a message staff changed
     fill(); written = $("sheetText").value;
-    $("estPrice").oninput = $("estNote").oninput = () => { fill(); clearMsg("sheetMsg"); };
+    $("estPrice").oninput = $("estNote").oninput = $("estDays").oninput = () => { fill(); clearMsg("sheetMsg"); };
     const go = async send => {
       if (saving) return;
       const cost = price(), text = $("sheetText").value;
       if (!cost) { sheetMsg("Please enter the price in numbers, like 1500."); $("estPrice").focus(); return; }
+      if ($("estDays").value.trim() && !days()) { sheetMsg("Please enter the days in numbers, like 3."); $("estDays").focus(); return; }
       if (send && text !== written && !text.replace(/,/g, "").includes(String(cost))) { sheetMsg(`Your message does not have the price ${rupees(cost)}. Please check it.`); $("sheetText").closest("details").open = true; return; }
-      if (send && text !== written && !text.includes(note())) { sheetMsg("You changed the message, so it does not have the full description. Please add it there."); $("sheetText").closest("details").open = true; return; }
+      if (send && text !== written && !flat(text).includes(flat(note()))) { sheetMsg("You changed the message, so it does not have the full diagnosis. Please add it there."); $("sheetText").closest("details").open = true; return; }
       const tab = send ? holdTab() : null;
-      if (!current || cost !== old || note() !== oldNote) {
+      if (!current || cost !== old || note() !== oldNote || days() !== oldDays) {
         sheetBusy(true);
-        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost, note: note() }); }
+        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost, note: note(), ...(days() && { days: days() }) }); }
         catch (err) { if (tab) tab.close(); sheetBusy(false); sheetMsg("Estimate not saved: " + err.message); return; }
         sheetBusy(false);
       }
@@ -472,7 +517,7 @@
     };
     sheetBtn("send").onclick = () => go(true);
     sheetBtn("save").onclick = () => go(false);
-    beforeClose = () => note() === oldNote || confirm("Close without saving? The description will be lost.");
+    beforeClose = () => (note() === oldNote && $("estDays").value.trim() === String(oldDays)) || confirm("Close without saving? What you typed will be lost.");
   }
   function messageSheet(e, i, status) {
     const m = e.machines[i], change = status !== m.status;
@@ -580,6 +625,10 @@
     const blob = await window.ITSDelivery.renderReceipt({ ...row.receipt, receiver: row.receiver, signedAt: row.signed_at, signature: row.signature, photo: row.photo });
     return new File([blob], `Receipt-${row.receipt.jobNo}.jpg`, { type: "image/jpeg" });
   }
+  const deliveredText = (e, row) => {
+    const now = findEntry(e.id) || e, ms = now.machines.filter(m => (m.log || []).some(h => h.delivery === row.id));
+    return statusText(now, ms.length ? ms : row.receipt.machines, "Delivered");
+  };
   const canShare = file => isPhone && !!navigator.canShare && navigator.canShare({ files: [file] });
   function downloadFile(file) {
     const a = document.createElement("a"), url = URL.createObjectURL(file);
@@ -600,7 +649,7 @@
     } catch { downloadFile(file); }
   }
   async function sendSigned(e, row, file, tab, ready) {
-    const text = statusText(e, row.receipt.machines, "Delivered");
+    const text = deliveredText(e, row);
     if (canShare(file)) {
       try { await navigator.share({ files: [file], text }); }
       catch (err) { if (err.name !== "AbortError") showMsg("sheetMsg", "Tap the green button to send the signed receipt.", false); }
@@ -622,7 +671,7 @@
       <img class="receipt" src="${url}" alt="Signed receipt for ${esc(e.jobNo)}">`);
     sheet.querySelector(".receipt").onload = () => URL.revokeObjectURL(url);
     sheetBtn("send").onclick = () => sendSigned(e, row, file);
-    if (sheetBtn("chat")) sheetBtn("chat").onclick = () => openWhatsApp(e, null, statusText(e, row.receipt.machines, "Delivered"));
+    if (sheetBtn("chat")) sheetBtn("chat").onclick = () => openWhatsApp(e, null, deliveredText(e, row));
     sheetBtn("download").onclick = () => downloadFile(file);
   }
   async function viewSigned(id, deliveryId) {
@@ -638,7 +687,7 @@
   sheet.addEventListener("click", ev => { if (ev.target.closest('[data-s-act="close"]')) closeSheet(); });
   sheet.addEventListener("cancel", ev => { ev.preventDefault(); closeSheet(); }); // Esc or the phone's Back button
   sheet.addEventListener("close", () => { sheet.innerHTML = ""; });
-  const renderLists = () => { renderEntries(); renderLog(); };
+  const renderLists = () => { renderEntries(); renderLog(); renderReport(); };
 
   /* ---------- Entry list ---------- */
   function entryStatus(e) {
@@ -670,9 +719,52 @@
           ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
         ${sendButtons(e, "Send Again on WhatsApp")}
-        <div class="row pair"><button type="button" class="outline" data-act="edit" data-id="${e.id}">Edit</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">Delete</button></div>
+        ${editDelete(e)}
       </article>`).join("") : '<p class="small">No entries found.</p>';
   }
+
+  /* ---------- Reports (assets/js/reports.js makes the files) ---------- */
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // 2026-12-31
+  const RANGES = { "All dates": () => ["", ""], "Today": () => [today(), today()], "This month": () => [today().slice(0, 8) + "01", today()], "This year": () => [today().slice(0, 5) + "01-01", today()] };
+  function currentReport() {
+    const from = $("rFrom").value, to = $("rTo").value, client = $("rClient").value.trim().toLowerCase(), serial = $("rSerial").value.trim().toLowerCase();
+    const status = $("rStatus").value, type = $("rType").value, digits = client.replace(/\D/g, "");
+    const rows = entries().flatMap(e => e.machines.map(m => {
+      const { estimate, note, days } = lastEstimate(m);
+      return { job: e.job_no, jobNo: e.jobNo, iso: e.entry_date, date: e.date, client: e.name, mobile: e.mobile, clientKey: last10(e.mobile), type: m.type, makeModel: makeModel(m), make: m.make || "", serial: m.serial || "", problem: m.problem, diagnosis: note || "", estimate: Number(estimate) || 0, days: days || "", status: m.status };
+    })).filter(r => (!from || r.iso >= from) && (!to || r.iso <= to) && (!status || r.status === status) && (!type || r.type === type)
+      && (!client || r.client.toLowerCase().includes(client) || (/^[\d\s+-]+$/.test(client) && digits && r.mobile.replace(/\D/g, "").includes(digits)))
+      && (!serial || r.serial.toLowerCase().includes(serial)));
+    const day = iso => iso ? fromRow({ job_no: 0, entry_date: iso }).date : "";
+    const filters = [
+      from && from === to ? "Date: " + day(from) : from && to ? `Date: ${day(from)} to ${day(to)}` : from ? "From " + day(from) : to ? "Up to " + day(to) : "All dates",
+      client && "Client: " + $("rClient").value.trim(), serial && "Serial no.: " + $("rSerial").value.trim(), status && "Status: " + status, type && "Type: " + type
+    ].filter(Boolean).join(" | ");
+    return window.ITSReports.build(rows, $("rBy").value, filters);
+  }
+  function renderReport() {
+    const report = currentReport(), { count, jobs, estimate } = report.total, dates = [$("rFrom").value, $("rTo").value];
+    $("rRanges").innerHTML = Object.entries(RANGES).map(([name, get]) => `<button type="button" data-range="${name}" aria-pressed="${get().join() === dates.join()}">${name}</button>`).join("");
+    $("rSummary").textContent = count ? `${count} ${count === 1 ? "machine" : "machines"}, ${jobs} ${jobs === 1 ? "job" : "jobs"}. Total estimate ${rupees(estimate)}` : "No machines match these filters.";
+    $("rPdf").disabled = $("rExcel").disabled = !count;
+    $("rTable").innerHTML = window.ITSReports.html(report, esc);
+  }
+  async function downloadReport(kind, btn) {
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Preparing…"; clearMsg("rMsg");
+    try { downloadFile(await window.ITSReports[kind](currentReport(), { name: cfg.business.name, address: cfg.business.address, phone: cfg.business.phoneDisplay, day: today() })); }
+    catch (err) { showMsg("rMsg", "The report could not be made: " + err.message, false); }
+    finally { btn.disabled = false; btn.textContent = label; }
+  }
+  $("rBy").innerHTML = Object.entries(window.ITSReports.GROUPS).map(([key, g]) => `<option value="${key}">${g.label}</option>`).join("");
+  $("rStatus").innerHTML = '<option value="">All</option>' + options(STATUSES);
+  $("rType").innerHTML = '<option value="">All</option>' + options(TYPES);
+  $("reportForm").addEventListener("input", renderReport);
+  $("reportForm").addEventListener("submit", ev => ev.preventDefault());
+  $("reportForm").addEventListener("reset", () => setTimeout(renderReport));
+  $("rRanges").addEventListener("click", ev => { const b = ev.target.closest("[data-range]"); if (b) { [$("rFrom").value, $("rTo").value] = RANGES[b.dataset.range](); renderReport(); } });
+  $("rPdf").addEventListener("click", ev => downloadReport("pdf", ev.target));
+  $("rExcel").addEventListener("click", ev => downloadReport("excel", ev.target));
 
   /* ---------- Contacts ---------- */
   const usable = c => c.name && last10(c.mobile).length === 10;
@@ -810,6 +902,8 @@
   $("saveSend").addEventListener("click", () => saveEntry(true));
   $("saveOnly").addEventListener("click", () => saveEntry(false));
   $("cancelEdit").addEventListener("click", () => { resetForm(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  $("clearForm").addEventListener("click", () => { if (confirm("Clear everything on this form?")) { resetForm(); window.scrollTo({ top: 0, behavior: "smooth" }); } });
+  $("deleteEdit").addEventListener("click", () => deleteEntry(editingId));
   $("importBtn").addEventListener("click", importContacts);
   // Pick up changes made on other devices when coming back to this page.
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("appView").hidden) refresh().catch(() => {}); });
@@ -846,6 +940,7 @@
   });
   $("signOut").addEventListener("click", async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); });
 
+  addClearButtons($("entryForm"));
   addMachine();
   sb.auth.getSession().then(({ data }) => { if (data.session) start(); else show("authView"); });
 })();

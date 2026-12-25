@@ -23,17 +23,18 @@ Remove the old A record (`34.237.47.210`) and the old `www` CNAME (`itspune.briz
 ## Device logger: how it works
 `/logger` is the shop's Service Inward Entry app (`logger.html`, `assets/js/logger.js`, `assets/css/logger.css`). Staff sign in with the shop login (Supabase dashboard → Authentication → Users).
 
-Four tabs, with large text and buttons for easy reading:
+Five tabs, with large text and buttons for easy reading:
 
-1. **New**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Common problems per device are in `assets/js/problems.js`. *Choose from Contacts* opens the phone's contact list on Android Chrome; elsewhere (iPhone, computers) browsers do not allow that, so it lists the saved contacts. *Take Photo* / *Choose Photo* reads the machine label, including the other text on it (`assets/js/nameplate.js`, Tesseract, on the device; photos are not uploaded or stored). Job numbers run ITS-0001, ITS-0002, …
-2. **Status**: the status log. One card per machine with its current status, the date of each change, and buttons to change it. Changing a status offers *Save Only* first, then *Save & Send on WhatsApp* with a ready-made message. *Estimate Cost* asks for the price and a description of what it covers, and prepares a message asking for approval; tap it again to revise the price. *Delivered* asks for an optional photo and the receiver's signature, then makes a signed receipt picture (`assets/js/delivery.js`).
+1. **New**: customer + one or more machines, then *Save & Send on WhatsApp* or *Save Only*. Common problems per device are in `assets/js/problems.js`. *Choose from Contacts* opens the phone's contact list on Android Chrome; elsewhere (iPhone, computers) browsers do not allow that, so it lists the saved contacts. *Take Photo* / *Choose Photo* reads the machine label, including the other text on it (`assets/js/nameplate.js`, Tesseract for text and ZXing for barcodes, on the device; photos are not uploaded or stored). Job numbers run ITS-0001, ITS-0002, …
+2. **Status**: the status log. One card per machine with its current status, the date of each change, and buttons to change it. Changing a status offers *Save Only* first, then *Save & Send on WhatsApp* with a ready-made message. *Estimate Cost* asks for the diagnosis, price and days to repair; tap it again to revise them. The WhatsApp status message is short: job no., date, machine, serial no., diagnosis, estimate, status and a link to `/track`. *Delivered* asks for an optional photo and the receiver's signature, then makes a signed receipt picture (`assets/js/delivery.js`).
 3. **Entries**: search, filter by status, resend, edit, delete.
-4. **Contacts**: import a `.vcf` / `.csv` file for customer autofill; every number of a person is kept as its own row.
+4. **Reports**: machines grouped by client, date, serial number, make, type or status, filtered by dates, client, serial number, status and type, downloaded as PDF or Excel (`assets/js/reports.js`).
+5. **Contacts**: import a `.vcf` / `.csv` file for customer autofill; every number of a person is kept as its own row.
 
 WhatsApp opens the customer's chat with the receipt typed: the app (`whatsapp://`) on phones, WhatsApp Web on computers.
 
 ### Data (Supabase)
-- `entries`: one row per job; `job_no` is assigned by the database. `machines` is a JSON list; each machine keeps its status history in `log` (`[{status, at}]`, plus `estimate` in rupees with its `note`, or `delivery` id).
+- `entries`: one row per job; `job_no` is assigned by the database. `machines` is a JSON list; each machine keeps its status history in `log` (`[{status, at}]`, plus `estimate` in rupees with the diagnosis in `note` and repair time in `days`, or `delivery` id).
 - `contacts`: imported contacts, one per mobile number.
 - `deliveries`: signed receipts (signature, photo, job as signed), linked from the machine's `log`. Staff only; deleted with the entry.
 - `staff`: emails allowed to use the logger. The first confirmed account to sign in becomes the owner; add others here.
