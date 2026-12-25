@@ -1,4 +1,4 @@
-/* Common problems for each kind of machine, shown as buttons so they need not be typed.
+/* Common problems for each kind of machine, shown in a drop-down menu so they need not be typed.
    The chosen ones and any "Other" text are stored together as one string: "Paper jam, Not turning on, makes a loud noise". */
 window.ITSProblems = (() => {
   "use strict";
@@ -27,8 +27,11 @@ window.ITSProblems = (() => {
 
   function mount(container, { type, value } = {}) {
     let { selected, other } = parse(type, value);
-    const chips = document.createElement("div"), text = document.createElement("textarea");
-    chips.className = "accChips";
+    const menu = document.createElement("details"), chips = document.createElement("div"), text = document.createElement("textarea");
+    menu.className = "menu pick";
+    menu.innerHTML = '<summary></summary><div class="menu-list"><button type="button" class="done">Done</button></div>';
+    const summary = menu.firstElementChild;
+    menu.lastElementChild.prepend(chips);
     text.rows = 2; text.placeholder = "Type the problem"; text.value = other;
     text.setAttribute("aria-label", "Other problem");
     const chip = (label, pressed) => {
@@ -40,22 +43,24 @@ window.ITSProblems = (() => {
     const otherChip = chip("Other", !!other);
     const isOpen = () => otherChip.getAttribute("aria-pressed") === "true";
     const showText = () => { text.hidden = !isOpen(); };
-    const draw = () => chips.replaceChildren(...list(type).map(p => chip(p, selected.includes(p))), otherChip);
+    const showChosen = () => { summary.textContent = [...selected, ...(isOpen() ? ["Other"] : [])].join(", ") || "Choose the problem"; };
+    const draw = () => { chips.replaceChildren(...list(type).map(p => chip(p, selected.includes(p))), otherChip); showChosen(); };
 
     chips.addEventListener("click", ev => {
       const b = ev.target.closest(".chip"); if (!b) return;
       const on = b.getAttribute("aria-pressed") !== "true";
       b.setAttribute("aria-pressed", String(on));
-      if (b === otherChip) { showText(); if (on) text.focus(); return; }
+      if (b === otherChip) { showText(); showChosen(); if (on) { menu.open = false; text.focus(); } return; }
       selected = on ? [...selected, b.textContent] : selected.filter(p => p !== b.textContent);
+      showChosen();
     });
     draw(); showText();
-    container.replaceChildren(chips, text);
+    container.replaceChildren(menu, text);
 
     return {
       value: () => join(selected, isOpen() ? text.value : ""),
       setType(next) { type = next; selected = parse(type, selected.join(", ")).selected; draw(); },
-      focus: () => chips.firstElementChild.focus()
+      focus: () => summary.focus()
     };
   }
   return { list, parse, join, mount };

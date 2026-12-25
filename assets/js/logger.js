@@ -91,12 +91,33 @@
   }
   const withStatus = (m, log, status, extra) => ({ ...m, status, log: log.length && log[log.length - 1].status === status && !extra ? log : [...log, { status, at: new Date().toISOString(), ...extra }] });
 
+  /* ---------- Drop-down menus ----------
+     A menu is <details class="menu"> with real buttons and links inside. A <select> would not do for actions:
+     browsers open WhatsApp, the camera, contacts and the share menu only on a real tap. */
+  const menu = (label, items, cls = "outline") => `<details class="menu"><summary class="${cls}">${label}</summary><div class="menu-list">${items}</div></details>`;
+  const openMenus = () => [...document.querySelectorAll("details.menu[open]")];
+  document.addEventListener("click", ev => {
+    openMenus().forEach(m => { if (!m.contains(ev.target)) m.open = false; });
+    const item = ev.target.closest(".menu-list > button, .menu-list > a");
+    if (item) { const m = item.closest(".menu"); m.open = false; m.firstElementChild.focus({ preventScroll: true }); }
+  }, true); // before the item's own action, which may move the focus or redraw the list
+  document.addEventListener("keydown", ev => { const m = ev.key === "Escape" && !sheet.open && openMenus()[0]; if (m) { m.open = false; m.firstElementChild.focus(); } });
+  document.addEventListener("toggle", ev => {
+    const m = ev.target; if (!m.matches("details.menu") || !m.open) return;
+    openMenus().forEach(x => { if (x !== m) x.open = false; });
+    const list = m.lastElementChild, box = m.firstElementChild.getBoundingClientRect(), below = innerHeight - box.bottom, above = box.top - 70;
+    m.classList.remove("up"); list.style.maxHeight = "";
+    if (m.closest("dialog")) { list.scrollIntoView({ block: "nearest" }); return; } // there the list pushes the rest down
+    const up = list.offsetHeight + 12 > below && above > below;
+    m.classList.toggle("up", up);
+    list.style.maxHeight = Math.max(200, (up ? above : below) - 14) + "px";
+  }, true);
+
   /* ---------- UI helpers ---------- */
   function showTab(name) {
     if (name === "new" && $("entryForm").hidden) resetForm(); // the last receipt was showing
     document.querySelectorAll("[data-tab]").forEach(t => {
-      t.classList.toggle("on", t.dataset.tab === name);
-      if (t.dataset.tab === name) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
+      if (t.dataset.tab === name) { t.setAttribute("aria-current", "page"); $("tabName").textContent = t.textContent; } else t.removeAttribute("aria-current");
     });
     document.querySelectorAll(".panel").forEach(p => { p.hidden = p.id !== "tab-" + name; });
     window.scrollTo({ top: 0 });
@@ -136,7 +157,7 @@
     if (!list.length) return "";
     return `<div class="facts"><div>Payment${e.machines.length > 1 ? " for the whole job" : ""}:</div>${list.map(p => `<div class="plain">${esc(paymentLine(p))}</div>`).join("")}${balance === null ? "" : `<div>${balanceText(balance)}</div>`}</div>`;
   }
-  const paymentButton = e => `<button type="button" class="outline" data-act="payment" data-id="${e.id}">${(e.payments || []).length ? "Payment Details" : "Add Payment"}</button>`;
+  const paymentButton = e => `<button type="button" data-act="payment" data-id="${e.id}">${(e.payments || []).length ? "Payment Details" : "Add Payment"}</button>`;
   const dayText = n => n + (Number(n) === 1 ? " day" : " days");
   function normalizeNumber(raw) {
     let d = String(raw || "").replace(/\D/g, "");
@@ -192,15 +213,14 @@
     return tab;
   }
 
-  const editDelete = e => `<div class="row pair"><button type="button" class="outline" data-act="edit" data-id="${e.id}">Edit Entry</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">Delete Entry</button></div>`;
-  function sendButtons(e, label) {
+  // Menu items
+  const editDelete = e => `<button type="button" data-act="edit" data-id="${e.id}">Edit Entry</button><button type="button" class="danger" data-act="delete" data-id="${e.id}">Delete Entry</button>`;
+  function sendItems(e) {
     const n = normalizeNumber(e.mobile);
-    let html = "";
-    if (n) html += `<button type="button" class="wa" data-act="wa" data-id="${e.id}">${label}</button>`;
-    html += `<details><summary>More ways to send</summary><a class="btn ghost" href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">Send SMS</a>`;
-    if (e.email) html += `<a class="btn ghost" href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Send Email</a>`;
-    html += `<button type="button" class="ghost" data-act="copy" data-id="${e.id}">Copy Receipt</button></details>`;
-    return html;
+    let html = n ? `<button type="button" data-act="wa" data-id="${e.id}">WhatsApp</button>` : "";
+    html += `<a href="sms:${n ? "+" + n : ""}?&body=${encodeURIComponent(smsText(e))}">SMS</a>`;
+    if (e.email) html += `<a href="mailto:${encodeURIComponent(e.email)}?subject=${encodeURIComponent("Inward Receipt - Job " + e.jobNo + " - I T Solutions")}&body=${encodeURIComponent(receiptText(e))}">Email</a>`;
+    return html + `<button type="button" data-act="copy" data-id="${e.id}">Copy Receipt</button>`;
   }
   function copyReceipt(id) {
     const e = findEntry(id); if (!e) return;
@@ -219,24 +239,29 @@
   const options = (list, selected) => list.map(v => `<option${v === selected ? " selected" : ""}>${esc(v)}</option>`).join("");
   function machineHTML(m) {
     return `
-      <h3 class="mTitle"></h3>
-      <div class="legend">Fill from a photo of the machine's label</div>
-      <div class="row pair"><button type="button" class="outline" data-m="camera">Take Photo</button><button type="button" class="outline" data-m="gallery">Choose Photo</button></div>
+      <div class="mHead"><h3 class="mTitle"></h3>${menu("Options", `<button type="button" data-m="add">Add Another Machine</button><button type="button" data-m="copy">Copy Machine</button><button type="button" data-m="clear">Clear Machine</button><button type="button" class="danger" data-m="remove">Remove Machine</button>`)}</div>
+      ${menu("Fill from a photo of the label", '<button type="button" data-m="camera">Take Photo</button><button type="button" data-m="gallery">Choose Photo</button>')}
       <input type="file" class="mCamera" accept="image/*" capture="environment" hidden><input type="file" class="mGallery" accept="image/*" hidden>
       <div class="mPhoto" role="status"></div>
-      <label>Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
-      <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP / Canon / Epson / Dell..."></label>
+      <div class="two">
+        <label>Machine type<select class="mType">${options(TYPES, m.type)}</select></label>
+        <label>Make<input class="mMake" value="${esc(m.make)}" placeholder="HP, Dell..."></label>
+      </div>
       <label>Model no.<input class="mModel" value="${esc(m.model)}"></label>
       <label>Serial no.<input class="mSerial" value="${esc(m.serial)}"></label>
-      <div class="legend">Problem reported by customer * <span class="small">(tap to select)</span></div>
+      <div class="legend">Problem reported by customer *</div>
       <div class="mProblem" role="group" aria-label="Problem reported by customer"></div>
-      <label>Other details on the sticker<textarea class="mDetails" rows="3" placeholder="Filled from the photo">${esc(m.details)}</textarea></label>
-      <div class="legend">Accessories given <span class="small">(tap to select)</span></div>
-      <div class="accChips mAcc"></div>
-      <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
-      <label>Status<select class="mStatus">${options(STATUSES.filter(s => !["Estimate Cost", "Delivered"].includes(s) || m.status === s), m.status)}</select></label>
-      <p class="small">For Estimate Cost and Delivered, use the Status tab after saving.</p>
-      <button type="button" class="ghost smallbtn" data-m="copy">Copy Machine</button><button type="button" class="ghost smallbtn" data-m="clear">Clear Machine</button><button type="button" class="danger smallbtn" data-m="remove">Remove</button>`;
+      <div class="legend">Accessories given</div>
+      <details class="menu pick"><summary class="mAccName"></summary><div class="menu-list">
+        <div class="mAcc"></div>
+        <div class="row"><input class="mAccOther" aria-label="Other accessory" placeholder="Other item"><button type="button" class="ghost smallbtn" data-m="addAcc">Add</button></div>
+        <button type="button" class="done">Done</button>
+      </div></details>
+      <details class="fold"><summary>Status and sticker details</summary>
+        <label>Status<select class="mStatus">${options(STATUSES.filter(s => !["Estimate Cost", "Delivered"].includes(s) || m.status === s), m.status)}</select></label>
+        <p class="small">For Estimate Cost and Delivered, use the Status page after saving.</p>
+        <label>Other details on the sticker<textarea class="mDetails" rows="3" placeholder="Filled from the photo">${esc(m.details)}</textarea></label>
+      </details>`;
   }
   // Puts a × at the end of every text box; the styles show it only when something is typed.
   function addClearButtons(root) {
@@ -253,6 +278,7 @@
   const getAcc = box => JSON.parse(box.dataset.acc || "[]");
   function setAcc(box, acc) {
     box.dataset.acc = JSON.stringify(acc);
+    box.querySelector(".mAccName").textContent = acc.join(", ") || "None";
     box.querySelector(".mAcc").innerHTML = [...new Set([...ACCESSORIES, ...acc])].map(a => `<button type="button" class="chip" data-m="acc" data-v="${esc(a)}" aria-pressed="${acc.includes(a)}">${esc(a)}</button>`).join("");
   }
   function addAcc(box, value) { const acc = getAcc(box); if (value && !acc.includes(value)) acc.push(value); setAcc(box, acc); }
@@ -279,8 +305,10 @@
   $("machines").addEventListener("click", ev => {
     const btn = ev.target.closest("[data-m]"); if (!btn) return;
     const box = btn.closest(".machine");
-    if (btn.dataset.m === "copy") {
-      addMachine({ ...readMachine(box), serial: "", details: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "center" });
+    if (btn.dataset.m === "add") {
+      addMachine().scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (btn.dataset.m === "copy") {
+      addMachine({ ...readMachine(box), serial: "", details: "", log: [] }).scrollIntoView({ behavior: "smooth", block: "start" });
     } else if (btn.dataset.m === "clear") {
       if (!confirm(`Clear everything filled in for ${box.querySelector(".mTitle").textContent}?`)) return;
       const { status, log } = readMachine(box); // a saved machine keeps its status history
@@ -292,9 +320,6 @@
       box.querySelector(btn.dataset.m === "camera" ? ".mCamera" : ".mGallery").click();
     } else if (btn.dataset.m === "addAcc") {
       const inp = box.querySelector(".mAccOther"); addAcc(box, inp.value.trim()); inp.value = "";
-    } else if (btn.dataset.m === "useCode") {
-      const model = btn.dataset.to === "model";
-      box.querySelector(model ? ".mModel" : ".mSerial").value = btn.dataset.code; toast((model ? "Model no." : "Serial no.") + " set to " + btn.dataset.code);
     } else if (btn.dataset.m === "acc") {
       const v = btn.dataset.v, acc = getAcc(box);
       setAcc(box, acc.includes(v) ? acc.filter(a => a !== v) : [...acc, v]);
@@ -303,6 +328,11 @@
   });
   $("machines").addEventListener("change", ev => {
     if (ev.target.matches(".mType")) ev.target.closest(".machine").problem.setType(ev.target.value);
+    if (ev.target.matches("[data-code-to]") && ev.target.value) {
+      const model = ev.target.dataset.codeTo === "model";
+      ev.target.closest(".machine").querySelector(model ? ".mModel" : ".mSerial").value = ev.target.value;
+      toast((model ? "Model no." : "Serial no.") + " set to " + ev.target.value);
+    }
     if (!ev.target.matches(".mCamera, .mGallery") || !ev.target.files[0]) return;
     const file = ev.target.files[0]; ev.target.value = ""; // lets the same photo be picked again
     readPhoto(ev.target.closest(".machine"), file);
@@ -329,7 +359,7 @@
         : "Could not find the details. Take the photo closer, straight and in good light, or type them below.";
       const choices = (to, label, now) => {
         const list = found.codes.filter(c => c !== now).slice(0, 10);
-        return list.length ? `<div class="legend">${label}${now ? " wrong?" : ""} Tap the correct one:</div><div class="accChips">${list.map(c => `<button type="button" class="chip" data-m="useCode" data-to="${to}" data-code="${esc(c)}">${esc(c)}</button>`).join("")}</div>` : "";
+        return list.length ? `<label>${label}${now ? " wrong?" : ""} Choose the correct one<select data-code-to="${to}"><option value="">Choose</option>${options(list)}</select></label>` : "";
       };
       out.insertAdjacentHTML("beforeend", choices("serial", "Serial no.", found.serial) + choices("model", "Model no.", found.model));
     } catch (err) { msg.className = "msg err"; msg.textContent = err.message || "The photo could not be read. Please try again."; }
@@ -389,10 +419,8 @@
   function showAfterSave(e) {
     $("afterSave").innerHTML = `<div class="card saved" data-entry="${e.id}">
       <h2>✓ Saved: ${esc(e.jobNo)}</h2>
-      <pre>${esc(receiptText(e))}</pre>
-      ${sendButtons(e, "Send Receipt on WhatsApp")}
-      <button type="button" class="primary" data-act="new">+ New Entry</button>
-      ${editDelete(e)}
+      <div class="menus">${menu("Send Receipt", sendItems(e), "wa")}${menu("Actions", `<button type="button" data-act="new">New Entry</button>${editDelete(e)}`)}</div>
+      <details class="fold"><summary>See receipt</summary><pre>${esc(receiptText(e))}</pre></details>
       <p class="small">WhatsApp did not open? <a href="${esc(waFallbackUrl(e))}" target="_blank" rel="noopener">Try this link</a></p>
     </div>`;
     $("entryForm").hidden = true;
@@ -401,12 +429,12 @@
   function resetForm() {
     editingId = null; editingVersion = null; newId = crypto.randomUUID();
     ["custName", "custMobile", "custAddress", "custEmail", "contactSearch"].forEach(id => { $(id).value = ""; });
-    browsing = false; $("searchResults").innerHTML = ""; $("searchResults").classList.remove("browse"); $("machines").innerHTML = ""; $("afterSave").innerHTML = "";
+    closeSearch(); $("entryForm").querySelectorAll("details").forEach(d => { d.open = false; }); $("machines").innerHTML = ""; $("afterSave").innerHTML = "";
     $("entryForm").hidden = false;
     addMachine();
     clearMsg("formMsg");
     $("cancelEdit").hidden = $("deleteEdit").hidden = true; $("clearForm").hidden = false;
-    $("formTitle").textContent = NEW_TITLE;
+    $("formTitle").textContent = NEW_TITLE; $("formTitle").classList.add("vh"); showMoreCustomer();
   }
   function editEntry(id) {
     const e = findEntry(id); if (!e || saving) return;
@@ -414,7 +442,7 @@
     editingId = id; editingVersion = e.updated_at;
     $("custName").value = e.name; $("custMobile").value = e.mobile; $("custAddress").value = e.address || ""; $("custEmail").value = e.email || "";
     $("machines").innerHTML = ""; e.machines.forEach(m => addMachine({ ...m, log: history(e, m) }));
-    $("formTitle").textContent = "Edit " + e.jobNo;
+    $("formTitle").textContent = "Edit " + e.jobNo; $("formTitle").classList.remove("vh"); showMoreCustomer();
     $("cancelEdit").hidden = $("deleteEdit").hidden = false; $("clearForm").hidden = true;
     showTab("new");
   }
@@ -433,19 +461,19 @@
 
   /* ---------- Status log: one card per machine ---------- */
   const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "no date";
-    function renderLog() {
+  const filterOptions = (count, now) => ["All", ...STATUSES].map(s => `<option value="${s}"${s === now ? " selected" : ""}>${s} (${count(s)})</option>`).join("");
+  function renderLog() {
     const all = entryList.flatMap(e => e.machines.map((m, i) => ({ e, m, i })));
     const count = s => s === "All" ? all.length : all.filter(x => x.m.status === s).length;
-    $("logTiles").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" class="tile ${statusClass(s)}" data-status="${s}" aria-pressed="${logStatus === s}"><strong>${count(s)}</strong>${s}</button>`).join("");
+    $("logFilter").innerHTML = filterOptions(count, logStatus);
     const q = $("logSearch").value.trim().toLowerCase();
     const shown = all.filter(({ e, m }) => (logStatus === "All" || m.status === logStatus)
       && (!q || [e.jobNo, e.name, e.mobile, m.type, m.make, m.model, m.serial].join(" ").toLowerCase().includes(q)));
     shown.sort((a, b) => (a.m.status === "Delivered") - (b.m.status === "Delivered")); // machines still in the shop first
     $("logList").innerHTML = shown.map(({ e, m, i }) => { const est = lastEstimate(m); return `
       <article class="card">
-        ${statusTag(m.status)}
-        <h2>${esc(machineName(m))}</h2>
-        <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(e.mobile)}</p>
+        <details class="fold head"><summary><span><b>${esc(machineName(m))}</b><span class="small">${esc(e.name)} · ${esc(e.jobNo)}</span></span></summary>
+        <p>Mobile: ${esc(e.mobile)}${m.serial ? "<br>Serial: " + esc(m.serial) : ""}</p>
         <p>Problem reported by customer: ${esc(m.problem)}</p>
         <div class="facts">
           ${est.note ? `<div>Diagnosis: ${esc(est.note)}</div>` : ""}
@@ -455,12 +483,12 @@
           <div>Status: ${esc(m.status)}</div>
         </div>
         <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note && h !== est ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
-        <div class="legend">Change status</div>
-        <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
-        <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
         ${paymentFacts(e)}
-        ${paymentButton(e)}
-        ${editDelete(e)}
+        </details>
+        <div class="menus">
+          ${menu(`<span class="vh">Change status: </span>${esc(m.status)}`, STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join(""), "tag " + statusClass(m.status))}
+          ${menu("Actions", `<button type="button" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>${paymentButton(e)}${editDelete(e)}`)}
+        </div>
       </article>`; }).join("") || '<p class="small">No machines found.</p>';
   }
   // e is the entry as staff saw it: if another device changed it since, nothing is saved.
@@ -482,6 +510,7 @@
   let beforeClose = null; // returns false to keep the sheet open
   const sheetBtn = name => sheet.querySelector(`[data-s-act="${name}"]`);
   function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+  const saveMenu = close => `<div class="menus">${menu("Save", '<button type="button" data-s-act="save">Save Only</button><button type="button" data-s-act="send">Save &amp; Send on WhatsApp</button>', "primary")}<button type="button" class="ghost" data-s-act="close">${close}</button></div>`;
   function sheetMsg(text) { showMsg("sheetMsg", text, false); $("sheetMsg").scrollIntoView({ block: "nearest" }); }
   function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
   // WhatsApp shows *text* in bold, but only within one line.
@@ -514,20 +543,18 @@
     const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "", days: oldDays = "", parts: oldParts = [] } = lastEstimate(m);
     const USUAL = ["Spare parts", "Service charge"]; // offered on a new estimate; left out when no amount is typed
     const start = oldParts.length ? oldParts : old ? [{ item: "", amount: old }] : USUAL.map(item => ({ item, amount: "" }));
-    const rowHTML = p => `<div class="part"><input class="pItem" aria-label="Item" maxlength="80" autocomplete="off" placeholder="Item, like Fuser unit" value="${esc(p.item)}"><input class="pAmount" aria-label="Amount in rupees" inputmode="decimal" autocomplete="off" placeholder="₹ Amount" value="${esc(p.amount)}"><button type="button" class="ghost smallbtn" data-s-act="removeRow">Remove</button></div>`;
+    const rowHTML = p => `<div class="part"><input class="pItem" aria-label="Item" maxlength="80" autocomplete="off" placeholder="Item" value="${esc(p.item)}"><input class="pAmount" aria-label="Amount in rupees" inputmode="decimal" autocomplete="off" placeholder="₹" value="${esc(p.amount)}"><button type="button" class="ghost" data-s-act="removeRow" aria-label="Remove item">×</button></div>`;
     openSheet(`<h2 id="sheetTitle">Estimate Cost</h2>
       <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem reported by customer: ${esc(m.problem)}</p>
-      <label class="strong">Diagnosis<textarea id="estNote" rows="4" maxlength="1000" placeholder="What did you find? Example: Fuser unit is worn out and needs to be replaced">${esc(oldNote)}</textarea></label>
+      <label class="strong">Diagnosis<textarea id="estNote" rows="2" maxlength="1000" placeholder="What did you find?">${esc(oldNote)}</textarea></label>
       <div class="legend strong">Estimate breakup *</div>
       <div id="estRows">${start.map(rowHTML).join("")}</div>
       <button type="button" class="outline smallbtn" data-s-act="addRow">+ Add Item</button>
       <p class="price" role="status">Total: <span id="estTotal"></span></p>
       <label class="strong">Estimated days to repair<input id="estDays" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="3" value="${esc(oldDays)}"></label>
+      <details class="fold"><summary>See or change the message</summary><textarea id="sheetText" rows="11" aria-label="Message to customer"></textarea></details>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      <button type="button" class="primary" data-s-act="save">Save Only</button>
-      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
-      <details><summary>See or change the message</summary><textarea id="sheetText" rows="11" aria-label="Message to customer"></textarea></details>
-      <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
+      ${saveMenu("Cancel")}`);
     const rows = () => [...$("estRows").children].map(row => ({ item: row.querySelector(".pItem").value.trim(), amount: readAmount(row.querySelector(".pAmount").value), row }));
     const filled = () => rows().filter(r => r.amount);
     const price = () => round2(filled().reduce((t, r) => t + r.amount, 0));
@@ -573,11 +600,9 @@
     const m = e.machines[i], change = status !== m.status;
     openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>${change ? "Change to" : "Status:"} ${esc(status)}</h2>
       <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}</p>
+      <details class="fold"><summary>See or change the message</summary><textarea id="sheetText" rows="9" aria-label="Message to customer">${esc(statusText(e, [m], status))}</textarea></details>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      ${change ? '<button type="button" class="primary" data-s-act="save">Save Only</button>' : ""}
-      <button type="button" class="wa" data-s-act="send">${change ? "Save &amp; Send on WhatsApp" : "Send on WhatsApp"}</button>
-      <details><summary>See or change the message</summary><textarea id="sheetText" rows="9" aria-label="Message to customer">${esc(statusText(e, [m], status))}</textarea></details>
-      <button type="button" class="ghost" data-s-act="close">${change ? "Cancel" : "Close"}</button>`);
+      ${change ? saveMenu("Cancel") : '<div class="menus"><button type="button" class="wa" data-s-act="send">Send on WhatsApp</button><button type="button" class="ghost" data-s-act="close">Close</button></div>'}`);
     const go = async send => {
       if (saving) return;
       const text = $("sheetText").value, tab = send && change ? holdTab() : null;
@@ -607,27 +632,22 @@
     openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>Payment: ${esc(e.jobNo)}</h2>
       <p><b>${esc(e.name)}</b><br>${e.machines.map(m => esc(machineName(m))).join("<br>")}</p>
       <div class="facts"><div>Estimate: ${now.total ? rupees(now.total) : "not added yet"}</div>${now.list.length && now.balance !== null ? `<div>${balanceText(now.balance)}</div>` : ""}</div>
-      ${now.list.map(p => `<div class="paid"><span>${esc(paymentLine(p))}</span><button type="button" class="danger smallbtn" data-remove="${esc(p.id)}">Remove</button></div>`).join("")}
-      ${now.list.length ? '<button type="button" class="wa" data-s-act="resend">Send Payment Details on WhatsApp</button><h3>Add another payment</h3>' : ""}
-      <div class="legend">How was it received? *</div>
-      <div class="accChips" id="payModes">${PAY_MODES.map(x => `<button type="button" class="chip" data-mode="${x}" aria-pressed="false">${x}</button>`).join("")}</div>
+      ${now.list.map(p => `<div class="plain">${esc(paymentLine(p))}</div>`).join("")}
+      ${now.list.length ? menu("Saved payments", `<button type="button" data-s-act="resend">Send Payment Details on WhatsApp</button>${now.list.map(p => `<button type="button" class="danger" data-remove="${esc(p.id)}">Remove: ${esc(paymentLine(p))}</button>`).join("")}`) + "<h3>Add another payment</h3>" : ""}
+      <label>How was it received? *<select id="payMode"><option value="">Choose</option>${options(PAY_MODES)}</select></label>
       <p class="small" id="payHint" hidden>Credit means the customer will pay later. When the money comes, add it here as UPI, Cash or Bank.</p>
-      <label id="payAmountBox">Amount received (₹) *<input id="payAmount" class="price" inputmode="decimal" autocomplete="off" placeholder="1500"></label>
-      <label>Discount (₹) <span class="small">if any</span><input id="payDiscount" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <div class="two"><label id="payAmountBox">Received (₹) *<input id="payAmount" inputmode="decimal" autocomplete="off" placeholder="1500"></label>
+      <label>Discount (₹)<input id="payDiscount" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>
       <label><span id="payDateName">Payment date</span> *<input id="payDate" type="date" max="${today()}" value="${today()}"></label>
       <p class="strong" id="payLeft" role="status"></p>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      <button type="button" class="primary" data-s-act="save">Save Only</button>
-      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
-      <button type="button" class="ghost" data-s-act="close">Close</button>`);
+      ${saveMenu("Close")}`);
     const amount = () => mode === "Credit" ? "" : readAmount($("payAmount").value), discount = () => readAmount($("payDiscount").value);
     const left = () => { $("payLeft").textContent = now.balance === null ? "" : "After this: " + balanceText(round2(now.balance - (amount() || 0) - (discount() || 0))); clearMsg("sheetMsg"); };
     left();
     $("payAmount").oninput = $("payDiscount").oninput = left;
-    $("payModes").onclick = ev => {
-      const b = ev.target.closest("[data-mode]"); if (!b) return;
-      mode = b.dataset.mode;
-      $("payModes").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    $("payMode").onchange = () => {
+      mode = $("payMode").value;
       $("payAmountBox").hidden = mode === "Credit"; $("payHint").hidden = mode !== "Credit";
       $("payDateName").textContent = mode === "Credit" ? "Date" : "Payment date";
       left();
@@ -640,7 +660,7 @@
     };
     const go = async send => {
       if (saving) return;
-      if (!mode) { sheetMsg("Please choose UPI, Cash, Bank or Credit."); return; }
+      if (!mode) { sheetMsg("Please choose UPI, Cash, Bank or Credit."); $("payMode").focus(); return; }
       if (mode !== "Credit" && !amount()) { sheetMsg("Please enter the amount received in numbers, like 1500."); $("payAmount").focus(); return; }
       if (discount() === 0 && !/^[₹\s0.]+$/.test($("payDiscount").value)) { sheetMsg("Please enter the discount in numbers, like 100."); $("payDiscount").focus(); return; }
       const date = $("payDate").value;
@@ -674,19 +694,15 @@
     openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>Deliver ${esc(e.jobNo)}</h2>
       <p><b>${esc(e.name)}</b>${open.length > 1 ? "" : "<br>" + esc(machineName(e.machines[i]))}</p>
       ${open.length > 1 ? `<div class="legend">Machines being handed over</div>${open.map(x => `<label class="tick"><input type="checkbox" value="${x.n}"${x.n === i ? " checked" : ""}>${esc(machineName(x.m))}${x.m.serial ? " (" + esc(x.m.serial) + ")" : ""}</label>`).join("")}` : ""}
-      <h3><span class="step">1</span>Photo <span class="small">(optional)</span></h3>
-      <div class="row pair"><button type="button" class="outline" data-s-act="camera">Take Photo</button><button type="button" class="outline" data-s-act="gallery">Choose Photo</button></div>
+      ${menu("Add photo (optional)", '<button type="button" data-s-act="camera">Take Photo</button><button type="button" data-s-act="gallery">Choose Photo</button>')}
       <input type="file" id="dCamera" accept="image/*" capture="environment" hidden><input type="file" id="dGallery" accept="image/*" hidden>
       <div id="dPhoto" class="mPhoto"></div>
-      <h3><span class="step">2</span>Receiver</h3>
       <label>Name of person receiving *<input id="dName" autocomplete="off" value="${esc(e.name)}"></label>
       <div class="legend">Signature * <span class="small">(sign with a finger)</span></div>
       <canvas id="dSign" class="sign" role="img" aria-label="Signature box. Sign here with a finger."></canvas>
       <button type="button" class="ghost smallbtn" data-s-act="clear">Clear Signature</button>
       <div id="sheetMsg" class="msg" role="alert"></div>
-      <button type="button" class="primary" data-s-act="save">Save Only</button>
-      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
-      <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
+      ${saveMenu("Cancel")}`);
     const pad = window.ITSDelivery.signaturePad($("dSign"));
     let photo = Promise.resolve(""), hasPhoto = false;
     beforeClose = () => (pad.isEmpty() && !hasPhoto) || confirm("Close without saving? The photo and signature will be lost.");
@@ -775,7 +791,7 @@
     const text = deliveredText(e, row);
     if (canShare(file)) {
       try { await navigator.share({ files: [file], text }); }
-      catch (err) { if (err.name !== "AbortError") showMsg("sheetMsg", "Tap the green button to send the signed receipt.", false); }
+      catch (err) { if (err.name !== "AbortError") showMsg("sheetMsg", "Open Receipt Options and choose Send Signed Receipt.", false); }
       return;
     }
     if (!ready) await copyImage(file);
@@ -787,11 +803,8 @@
     beforeClose = null;
     openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>${fresh ? "✓ Delivered: " : "Signed Receipt: "}${esc(e.jobNo)}</h2>
       <div id="sheetMsg" class="msg" role="status"></div>
-      <button type="button" class="wa" data-s-act="send">Send Signed Receipt on WhatsApp</button>
-      ${canShare(file) ? `<p class="small">Choose WhatsApp, then ${esc(e.name)}.</p><button type="button" class="outline" data-s-act="chat">Send Only a Message to ${esc(e.name)}</button>` : ""}
-      ${fresh ? '<button type="button" class="primary" data-s-act="pay">Add Payment</button>' : ""}
-      <button type="button" class="ghost" data-s-act="download">Download Receipt</button>
-      <button type="button" class="ghost" data-s-act="close">Close</button>
+      <div class="menus">${menu("Receipt Options", `<button type="button" data-s-act="send">Send Signed Receipt on WhatsApp</button>${canShare(file) ? `<button type="button" data-s-act="chat">Send Only a Message to ${esc(e.name)}</button>` : ""}${fresh ? '<button type="button" data-s-act="pay">Add Payment</button>' : ""}<button type="button" data-s-act="download">Download Receipt</button>`, "wa")}<button type="button" class="ghost" data-s-act="close">Close</button></div>
+      ${canShare(file) ? `<p class="small">To send it, choose WhatsApp, then ${esc(e.name)}.</p>` : ""}
       <img class="receipt" src="${url}" alt="Signed receipt for ${esc(e.jobNo)}">`);
     sheet.querySelector(".receipt").onload = () => URL.revokeObjectURL(url);
     sheetBtn("send").onclick = () => sendSigned(e, row, file);
@@ -810,8 +823,8 @@
   }
   function closeSheet() { if (!saving && (!beforeClose || beforeClose())) sheet.close(); }
   sheet.addEventListener("click", ev => { if (ev.target.closest('[data-s-act="close"]')) closeSheet(); });
-  sheet.addEventListener("cancel", ev => { ev.preventDefault(); closeSheet(); }); // Esc or the phone's Back button
-  sheet.addEventListener("close", () => { sheet.innerHTML = ""; });
+  sheet.addEventListener("cancel", ev => { ev.preventDefault(); const m = sheet.querySelector("details.menu[open]"); if (m) m.open = false; else closeSheet(); }); // Esc or the phone's Back button
+  sheet.addEventListener("close", () => { if (!sheet.open) sheet.innerHTML = ""; }); // it may have been opened again already
   const renderLists = () => { renderEntries(); renderLog(); renderReport(); };
 
   /* ---------- Entry list ---------- */
@@ -824,18 +837,16 @@
     return "Received";
   }
   function renderEntries() {
-    $("filters").innerHTML = ["All", ...STATUSES].map(s => `<button type="button" data-status="${s}" aria-pressed="${filterStatus === s}">${s}</button>`).join("");
     const q = $("entrySearch").value.trim().toLowerCase(), list = entries();
-    $("entryCount").textContent = list.length;
+    $("entryFilter").innerHTML = filterOptions(s => s === "All" ? list.length : list.filter(e => entryStatus(e) === s).length, filterStatus);
     const shown = list.filter(e => {
       if (filterStatus !== "All" && entryStatus(e) !== filterStatus) return false;
       return !q || [e.jobNo, e.name, e.mobile, ...e.machines.flatMap(m => [m.type, m.make, m.model, m.serial])].join(" ").toLowerCase().includes(q);
     });
     $("entryList").innerHTML = shown.length ? shown.map(e => `
       <article class="card">
-        ${statusTag(entryStatus(e))}
-        <h2>${esc(e.name)}</h2>
-        <p>${esc(e.jobNo)} · ${esc(e.date)}<br>${esc(e.mobile)}</p>
+        <details class="fold head"><summary><span><b>${esc(e.name)}</b><span class="small">${esc(e.jobNo)} · ${esc(e.date)}</span>${statusTag(entryStatus(e))}</span></summary>
+        <p>Mobile: ${esc(e.mobile)}</p>
         ${e.machines.map((m, i) => `<div class="entry-machine">
           <b>${i + 1}. ${esc(machineName(m))}</b>${e.machines.length > 1 ? "<br>" + statusTag(m.status) : ""}
           ${m.serial ? `<div>Serial: ${esc(m.serial)}</div>` : ""}
@@ -844,15 +855,15 @@
           ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
         ${paymentFacts(e)}
-        ${paymentButton(e)}
-        ${sendButtons(e, "Send Again on WhatsApp")}
-        ${editDelete(e)}
+        </details>
+        <div class="menus">${menu("Send Receipt", sendItems(e), "wa")}${menu("Actions", paymentButton(e) + editDelete(e))}</div>
       </article>`).join("") : '<p class="small">No entries found.</p>';
   }
 
   /* ---------- Reports (assets/js/reports.js makes the files) ---------- */
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); // 2026-12-31
   const RANGES = { "All dates": () => ["", ""], "Today": () => [today(), today()], "This month": () => [today().slice(0, 8) + "01", today()], "This year": () => [today().slice(0, 5) + "01-01", today()] };
+  const CUSTOM = "Choose dates";
   function currentReport() {
     const from = $("rFrom").value, to = $("rTo").value, client = $("rClient").value.trim().toLowerCase(), serial = $("rSerial").value.trim().toLowerCase();
     const status = $("rStatus").value, type = $("rType").value, digits = client.replace(/\D/g, "");
@@ -871,28 +882,32 @@
     return window.ITSReports.build(rows, $("rBy").value, filters);
   }
   function renderReport() {
-    const report = currentReport(), { count, jobs, estimate, received } = report.total, dates = [$("rFrom").value, $("rTo").value];
-    $("rRanges").innerHTML = Object.entries(RANGES).map(([name, get]) => `<button type="button" data-range="${name}" aria-pressed="${get().join() === dates.join()}">${name}</button>`).join("");
+    const report = currentReport(), { count, jobs, estimate, received } = report.total;
+    $("rDates").hidden = $("rRange").value !== CUSTOM;
+    const on = ["rClient", "rSerial", "rStatus", "rType"].filter(id => $(id).value.trim()).length;
+    $("rMore").textContent = "More filters" + (on ? ` (${on} on)` : "");
     $("rSummary").textContent = count ? `${count} ${count === 1 ? "machine" : "machines"}, ${jobs} ${jobs === 1 ? "job" : "jobs"}. Total estimate ${rupees(estimate)}. Received ${rupees(received)}` : "No machines match these filters.";
-    $("rPdf").disabled = $("rExcel").disabled = !count;
+    $("rDownload").hidden = !count;
     $("rTable").innerHTML = window.ITSReports.html(report, esc);
   }
-  async function downloadReport(kind, btn) {
-    const label = btn.textContent;
-    btn.disabled = true; btn.textContent = "Preparing…"; clearMsg("rMsg");
+  let preparing = false;
+  async function downloadReport(kind) {
+    if (preparing) return;
+    preparing = true; $("rDownloadName").textContent = "Preparing…"; clearMsg("rMsg");
     try { downloadFile(await window.ITSReports[kind](currentReport(), { name: cfg.business.name, address: cfg.business.address, phone: cfg.business.phoneDisplay, day: today() })); }
     catch (err) { showMsg("rMsg", "The report could not be made: " + err.message, false); }
-    finally { btn.disabled = false; btn.textContent = label; }
+    finally { preparing = false; $("rDownloadName").textContent = "Download"; }
   }
   $("rBy").innerHTML = Object.entries(window.ITSReports.GROUPS).map(([key, g]) => `<option value="${key}">${g.label}</option>`).join("");
+  $("rRange").innerHTML = options([...Object.keys(RANGES), CUSTOM]);
+  $("rRange").addEventListener("input", ev => { const get = RANGES[ev.target.value]; if (get) [$("rFrom").value, $("rTo").value] = get(); }); // the form then redraws the report
   $("rStatus").innerHTML = '<option value="">All</option>' + options(STATUSES);
   $("rType").innerHTML = '<option value="">All</option>' + options(TYPES);
   $("reportForm").addEventListener("input", renderReport);
   $("reportForm").addEventListener("submit", ev => ev.preventDefault());
   $("reportForm").addEventListener("reset", () => setTimeout(renderReport));
-  $("rRanges").addEventListener("click", ev => { const b = ev.target.closest("[data-range]"); if (b) { [$("rFrom").value, $("rTo").value] = RANGES[b.dataset.range](); renderReport(); } });
-  $("rPdf").addEventListener("click", ev => downloadReport("pdf", ev.target));
-  $("rExcel").addEventListener("click", ev => downloadReport("excel", ev.target));
+  $("rPdf").addEventListener("click", () => downloadReport("pdf"));
+  $("rExcel").addEventListener("click", () => downloadReport("excel"));
 
   /* ---------- Contacts ---------- */
   const usable = c => c.name && last10(c.mobile).length === 10;
@@ -959,7 +974,8 @@
   }
   function updateContactCount() { $("contactCount").textContent = contacts().length; }
 
-  let browsing = false; // showing the whole saved list, opened with "Choose from Contacts"
+  const phoneContacts = !!(navigator.contacts && navigator.contacts.select);
+  let browsing = false; // showing the whole saved list
   const hitButton = (c, i) => `<button type="button" class="result" data-hit="${i}"><b>${esc(c.name)}</b><span class="small">${esc(c.mobile)}${c.email ? " · " + esc(c.email) : ""}</span></button>`;
   function renderHits() {
     const q = $("contactSearch").value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), seen = new Set();
@@ -977,11 +993,12 @@
   }
   function fillCustomer(c) {
     $("custName").value = c.name; $("custMobile").value = c.mobile; $("custEmail").value = c.email || ""; $("custAddress").value = c.address || "";
-    browsing = false; $("contactSearch").value = c.name; $("searchResults").innerHTML = ""; $("searchResults").classList.remove("browse");
+    closeSearch(); $("contactSearch").value = c.name; $("oldCustomer").open = false; showMoreCustomer();
   }
+  function closeSearch() { browsing = false; $("searchResults").innerHTML = ""; $("searchResults").classList.remove("browse"); }
+  function showMoreCustomer() { $("moreCustomer").textContent = "Address and email" + ($("custAddress").value.trim() || $("custEmail").value.trim() ? ": added ✓" : ""); }
   // Android Chrome can open the phone's own contact list. iPhone and computers can't, so they get the saved list.
   async function chooseContact() {
-    if (!(navigator.contacts && navigator.contacts.select)) { browsing = !browsing; $("contactSearch").value = ""; renderHits(); return; }
     try {
       const can = await navigator.contacts.getProperties();
       const [c] = await navigator.contacts.select(["name", "tel", "email", "address"].filter(p => can.includes(p)));
@@ -994,13 +1011,17 @@
       const numbers = perNumber(person, tels);
       fillCustomer({ ...person, mobile: (numbers.find(n => normalizeNumber(n.mobile)) || { mobile: tels[0] || "" }).mobile });
       if (numbers.length > 1) { // let staff pick which of this person's numbers to use
-        hits = numbers;
+        hits = numbers; $("oldCustomer").open = true;
         $("searchResults").innerHTML = '<p class="msg info">This contact has more than one number. Tap the one to use:</p>' + hits.map(hitButton).join("");
       }
       if (!tels.length) toast("This contact has no phone number. Please type it.");
     } catch (err) { toast("Could not open contacts: " + err.message); }
   }
+  $("pickContact").hidden = !phoneContacts;
   $("pickContact").addEventListener("click", chooseContact);
+  $("oldCustomer").addEventListener("toggle", () => { if ($("oldCustomer").open && !phoneContacts) { browsing = true; $("contactSearch").value = ""; renderHits(); } });
+  $("custAddress").addEventListener("input", showMoreCustomer);
+  $("custEmail").addEventListener("input", showMoreCustomer);
   $("contactSearch").addEventListener("input", renderHits);
   $("searchResults").addEventListener("click", ev => {
     const btn = ev.target.closest("[data-hit]"); if (btn) fillCustomer(hits[Number(btn.dataset.hit)]);
@@ -1021,13 +1042,12 @@
     else if (btn.dataset.act === "edit") editEntry(id);
     else if (btn.dataset.act === "delete") deleteEntry(id);
   });
-  $("filters").addEventListener("click", ev => { const b = ev.target.closest("[data-status]"); if (b) { filterStatus = b.dataset.status; renderEntries(); } });
+  $("entryFilter").addEventListener("change", ev => { filterStatus = ev.target.value; renderEntries(); });
   $("tabs").addEventListener("click", ev => { const b = ev.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
-  $("logTiles").addEventListener("click", ev => { const b = ev.target.closest("[data-status]"); if (b) { logStatus = b.dataset.status; renderLog(); } });
+  $("logFilter").addEventListener("change", ev => { logStatus = ev.target.value; renderLog(); });
   $("logSearch").addEventListener("input", renderLog);
   $("entrySearch").addEventListener("input", renderEntries);
   $("entryForm").addEventListener("submit", ev => ev.preventDefault());
-  $("addMachineBtn").addEventListener("click", () => addMachine());
   $("saveSend").addEventListener("click", () => saveEntry(true));
   $("saveOnly").addEventListener("click", () => saveEntry(false));
   $("cancelEdit").addEventListener("click", () => { resetForm(); window.scrollTo({ top: 0, behavior: "smooth" }); });
@@ -1048,7 +1068,7 @@
   /* ---------- Sign in ---------- */
   const show = id => {
     ["bootView", "authView", "appView"].forEach(v => { $(v).hidden = v !== id; });
-    $("signOut").hidden = $("tabs").hidden = id !== "appView";
+    $("tabs").hidden = id !== "appView";
   };
   async function start() {
     show("bootView");

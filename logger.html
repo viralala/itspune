@@ -12,20 +12,25 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/logger.css?v=13">
+  <link rel="stylesheet" href="assets/css/logger.css?v=14">
 </head>
 <body>
 <header>
   <a href="index.html" class="logo"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><rect x="13" y="2" width="9" height="9" rx="2.6"/><rect x="2" y="13" width="9" height="9" rx="2.6"/><circle cx="17.5" cy="17.5" r="4.5"/></svg>IT Solutions</a>
-  <button type="button" class="outline smallbtn" id="signOut" hidden>Sign out</button>
+  <nav id="tabs" aria-label="Logger sections" hidden>
+    <details class="menu">
+      <summary class="outline" id="tabName">New Entry</summary>
+      <div class="menu-list">
+        <button type="button" data-tab="new" aria-current="page">New Entry</button>
+        <button type="button" data-tab="log">Status</button>
+        <button type="button" data-tab="list">Entries</button>
+        <button type="button" data-tab="reports">Reports</button>
+        <button type="button" data-tab="contacts">Contacts</button>
+        <button type="button" class="danger" id="signOut">Sign out</button>
+      </div>
+    </details>
+  </nav>
 </header>
-<nav class="tabs" id="tabs" aria-label="Logger sections" hidden>
-  <button type="button" class="on" data-tab="new" aria-current="page">New</button>
-  <button type="button" data-tab="log">Status</button>
-  <button type="button" data-tab="list">Entries</button>
-  <button type="button" data-tab="reports">Reports</button>
-  <button type="button" data-tab="contacts">Contacts</button>
-</nav>
 
 <main id="bootView"><p class="small center">Loading…</p></main>
 
@@ -45,74 +50,89 @@
 <main id="appView" hidden>
   <!-- NEW / EDIT ENTRY -->
   <section class="panel" id="tab-new">
-    <h1 id="formTitle">New Entry</h1>
+    <h1 id="formTitle" class="vh">New Entry</h1>
     <div id="afterSave"></div>
     <form id="entryForm" autocomplete="off" novalidate>
       <div class="card">
         <h2><span class="step">1</span>Customer</h2>
-        <button type="button" class="outline" id="pickContact">Choose from Contacts</button>
-        <label for="contactSearch">Or find old customer</label>
-        <input id="contactSearch" type="search" placeholder="Name or mobile">
-        <div id="searchResults"></div>
+        <details class="fold" id="oldCustomer">
+          <summary>Find old customer</summary>
+          <button type="button" class="outline" id="pickContact" hidden>Choose from Phone Contacts</button>
+          <input id="contactSearch" type="search" aria-label="Find old customer" placeholder="Name or mobile">
+          <div id="searchResults"></div>
+        </details>
         <label for="custName">Customer name *</label><input id="custName">
         <label for="custMobile">Mobile no. *</label><input id="custMobile" type="tel" inputmode="tel" placeholder="10-digit mobile">
-        <label for="custAddress">Address</label><textarea id="custAddress" rows="2"></textarea>
-        <label for="custEmail">Email</label><input id="custEmail" type="email">
+        <details class="fold">
+          <summary id="moreCustomer">Address and email</summary>
+          <label for="custAddress">Address</label><textarea id="custAddress" rows="2"></textarea>
+          <label for="custEmail">Email</label><input id="custEmail" type="email">
+        </details>
       </div>
       <div class="card">
         <h2><span class="step">2</span>Machine</h2>
         <div id="machines"></div>
-        <button type="button" class="ghost" id="addMachineBtn">+ Add Another Machine</button>
       </div>
       <div class="card">
-        <h2><span class="step">3</span>Save</h2>
         <div id="formMsg" class="msg" role="alert"></div>
-        <button type="button" class="primary" id="saveOnly">Save Only</button>
-        <button type="button" class="wa" id="saveSend">Save &amp; Send on WhatsApp</button>
-        <button type="button" class="ghost" id="clearForm">Clear Form</button>
-        <button type="button" class="ghost" id="cancelEdit" hidden>Cancel Edit</button>
-        <button type="button" class="danger" id="deleteEdit" hidden>Delete Entry</button>
+        <div class="menus">
+          <details class="menu"><summary class="primary">Save</summary><div class="menu-list">
+            <button type="button" id="saveOnly">Save Only</button>
+            <button type="button" id="saveSend">Save &amp; Send on WhatsApp</button>
+          </div></details>
+          <details class="menu"><summary class="ghost">More</summary><div class="menu-list">
+            <button type="button" id="clearForm">Clear Form</button>
+            <button type="button" id="cancelEdit" hidden>Cancel Edit</button>
+            <button type="button" class="danger" id="deleteEdit" hidden>Delete Entry</button>
+          </div></details>
+        </div>
       </div>
     </form>
   </section>
 
   <!-- STATUS LOG -->
   <section class="panel" id="tab-log" hidden>
-    <h1>Status Log</h1>
-    <div class="tiles" id="logTiles"></div>
-    <input id="logSearch" type="search" aria-label="Search machines" placeholder="Search name, job no">
+    <h1 class="vh">Status Log</h1>
+    <div class="bar"><select id="logFilter" aria-label="Show status"></select><input id="logSearch" type="search" aria-label="Search machines" placeholder="Name, job no"></div>
     <div id="logList"></div>
   </section>
 
   <!-- ENTRIES -->
   <section class="panel" id="tab-list" hidden>
-    <h1>Entries (<span id="entryCount">0</span>)</h1>
-    <input id="entrySearch" type="search" aria-label="Search entries" placeholder="Search name, job no">
-    <div class="filters" id="filters"></div>
+    <h1 class="vh">Entries</h1>
+    <div class="bar"><select id="entryFilter" aria-label="Show status"></select><input id="entrySearch" type="search" aria-label="Search entries" placeholder="Name, job no"></div>
     <div id="entryList"></div>
   </section>
 
   <!-- REPORTS -->
   <section class="panel" id="tab-reports" hidden>
-    <h1>Reports</h1>
+    <h1 class="vh">Reports</h1>
     <form class="card" id="reportForm" autocomplete="off">
-      <label for="rBy">Report by</label>
-      <select id="rBy"></select>
-      <div class="legend">Dates</div>
-      <div class="filters" id="rRanges"></div>
-      <div class="row pair dates">
+      <div class="two">
+        <label>Report by<select id="rBy"></select></label>
+        <label>Dates<select id="rRange"></select></label>
+      </div>
+      <div class="two" id="rDates" hidden>
         <label>From<input id="rFrom" type="date"></label>
         <label>To<input id="rTo" type="date"></label>
       </div>
-      <label for="rClient">Client</label><input id="rClient" type="search" placeholder="Name or mobile (all clients)">
-      <label for="rSerial">Serial no.</label><input id="rSerial" type="search" placeholder="All serial numbers">
-      <label for="rStatus">Status</label><select id="rStatus"></select>
-      <label for="rType">Machine type</label><select id="rType"></select>
-      <button type="reset" class="ghost">Clear Filters</button>
+      <details class="fold">
+        <summary id="rMore">More filters</summary>
+        <label for="rClient">Client</label><input id="rClient" type="search" placeholder="Name or mobile (all clients)">
+        <label for="rSerial">Serial no.</label><input id="rSerial" type="search" placeholder="All serial numbers">
+        <div class="two">
+          <label>Status<select id="rStatus"></select></label>
+          <label>Machine type<select id="rType"></select></label>
+        </div>
+        <button type="reset" class="ghost">Clear Filters</button>
+      </details>
     </form>
     <div class="card">
       <h2 id="rSummary" role="status"></h2>
-      <div class="row pair"><button type="button" class="primary" id="rPdf">Download PDF</button><button type="button" class="wa" id="rExcel">Download Excel</button></div>
+      <div class="menus" id="rDownload"><details class="menu"><summary class="primary" id="rDownloadName">Download</summary><div class="menu-list">
+        <button type="button" id="rPdf">PDF</button>
+        <button type="button" id="rExcel">Excel</button>
+      </div></details></div>
       <div id="rMsg" class="msg" role="alert"></div>
       <div id="rTable" class="table" tabindex="0" role="region" aria-label="Report"></div>
     </div>
@@ -135,9 +155,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="assets/js/config.js?v=4"></script>
 <script src="assets/js/nameplate.js?v=4"></script>
-<script src="assets/js/problems.js?v=1"></script>
+<script src="assets/js/problems.js?v=2"></script>
 <script src="assets/js/delivery.js?v=2"></script>
 <script src="assets/js/reports.js?v=2"></script>
-<script src="assets/js/logger.js?v=14"></script>
+<script src="assets/js/logger.js?v=15"></script>
 </body>
 </html>
