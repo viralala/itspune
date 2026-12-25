@@ -3,7 +3,7 @@
    Everything is made on this device; nothing is uploaded from here. */
 window.ITSDelivery = (() => {
   "use strict";
-  const INK = "#1c1d1b", MUTED = "#5c5d59", SOFT = "#f4f4f2", ACCENT = "#f1783a", LINE = "#d9d9d5";
+  const INK = "#1c1d1b", MUTED = "#5c5d59", SOFT = "#f4f4f2", ACCENT = "#ee741f", LINE = "#d9d9d5";
   const PEN = 3, MIN_INK = 60; // CSS pixels
   const BAD_PHOTO = "This photo could not be opened. Please take a new one.";
 
@@ -142,7 +142,7 @@ window.ITSDelivery = (() => {
 
   /* ---------- Receipt ---------- */
 
-  const font = (size, weight) => `${weight} ${size}px Outfit, system-ui, sans-serif`;
+  const font = (size, weight) => `${weight} ${size}px "Avenir Next", "Nunito Sans", system-ui, sans-serif`;
   async function loadFonts() {
     if (!document.fonts) return;
     const all = [400, 500, 600].map(w => document.fonts.load(font(40, w)));

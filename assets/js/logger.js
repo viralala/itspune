@@ -472,6 +472,7 @@
 
   /* ---------- Status log: one card per machine ---------- */
   const shortDate = at => at ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "no date";
+  const progress = status => { const at = STATUSES.indexOf(status); return `<ol class="steps">${STATUSES.map((s, n) => `<li data-n="${n + 1}" class="${n < at || status === "Delivered" ? "past" : n === at ? "now" : ""}"${n === at ? ' aria-current="step"' : ""}>${s}</li>`).join("")}</ol>`; };
   const filterOptions = (count, now) => ["All", ...STATUSES].map(s => `<option value="${s}"${s === now ? " selected" : ""}>${s} (${count(s)})</option>`).join("");
   function renderLog() {
     const all = entryList.flatMap(e => e.machines.map((m, i) => ({ e, m, i })));
@@ -483,17 +484,17 @@
     shown.sort((a, b) => (a.m.status === "Delivered") - (b.m.status === "Delivered")); // machines still in the shop first
     $("logList").innerHTML = shown.map(({ e, m, i }) => { const est = lastEstimate(m); return `
       <article class="card">
-        <details class="fold head"><summary><span><b>${esc(machineName(m))}</b><span class="small">${esc(e.name)} · ${esc(e.jobNo)}</span></span></summary>
+        <details class="fold head"><summary><span><span class="top"><span class="job">${esc(e.jobNo)}</span></span><b>${esc(machineName(m))}</b><span class="small">${esc(e.name)}</span></span></summary>
         <p>Mobile: ${esc(e.mobile)}${m.serial ? "<br>Serial: " + esc(m.serial) : ""}</p>
         <p>Problem reported by customer: ${esc(m.problem)}</p>
         <div class="facts">
           ${est.note ? `<div>Diagnosis: ${esc(est.note)}</div>` : ""}
           ${breakup(est).length ? `<div>Estimate breakup:</div>${breakup(est).map(l => `<div class="plain">${esc(l)}</div>`).join("")}` : ""}
-          ${est.estimate ? `<div>Estimate: ${rupees(est.estimate)}</div>` : ""}
+          ${est.estimate ? `<div class="cost">Estimate: ${rupees(est.estimate)}</div>` : ""}
           ${est.days ? `<div>Estimated repair time: ${dayText(est.days)}</div>` : ""}
           <div>Status: ${esc(m.status)}</div>
         </div>
-        <ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note && h !== est ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol>
+        <div class="track">${progress(m.status)}<ol class="history">${history(e, m).map(h => `<li class="${statusClass(h.status)}"><b>${esc(h.status)}${h.estimate ? ": " + rupees(h.estimate) : ""}</b><span>${shortDate(h.at)}</span>${h.note && h !== est ? `<p class="note">${esc(h.note)}</p>` : ""}${h.delivery ? `<button type="button" class="outline smallbtn" data-act="signed" data-id="${e.id}" data-delivery="${esc(h.delivery)}">Signed Receipt</button>` : ""}</li>`).join("")}</ol></div>
         ${paymentFacts(e)}
         </details>
         <div class="menus">
@@ -856,7 +857,7 @@
     });
     $("entryList").innerHTML = shown.length ? shown.map(e => `
       <article class="card">
-        <details class="fold head"><summary><span><b>${esc(e.name)}</b><span class="small">${esc(e.jobNo)} · ${esc(e.date)}</span>${statusTag(entryStatus(e))}</span></summary>
+        <details class="fold head"><summary><span><span class="top"><span class="job">${esc(e.jobNo)}</span>${statusTag(entryStatus(e))}</span><b>${esc(e.name)}</b><span class="small">${esc(e.date)}</span></span></summary>
         <p>Mobile: ${esc(e.mobile)}</p>
         ${e.machines.map((m, i) => `<div class="entry-machine">
           <b>${i + 1}. ${esc(machineName(m))}</b>${e.machines.length > 1 ? "<br>" + statusTag(m.status) : ""}

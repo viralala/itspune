@@ -78,7 +78,7 @@ window.ITSReports = (() => {
   const PX = 12; // picture pixels per millimetre
   function wrapPicture(text, widthMm, sizePt, weight) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), size = sizePt * 0.3528 * PX, width = widthMm * PX;
-    const font = `${weight} ${size}px Outfit, "Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif`;
+    const font = `${weight} ${size}px "Avenir Next", "Nunito Sans", "Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif`;
     g.font = font;
     const letters = s => window.Intl && Intl.Segmenter ? [...new Intl.Segmenter().segment(s)].map(x => x.segment) : [...s];
     const lines = [];
