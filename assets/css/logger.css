@@ -91,7 +91,14 @@ pre { white-space: pre-wrap; background: var(--card); padding: 16px; border-radi
 .facts { margin: 12px 0; font-weight: 700; }
 .facts div { white-space: pre-line; }
 .facts div + div { margin-top: 4px; }
+.facts .plain { font-weight: 400; }
 .strong { font-weight: 700; }
+.part { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 14px; }
+.part .pItem { grid-column: 1 / -1; }
+.part input { min-width: 0; }
+.part .smallbtn { min-height: 58px; }
+.paid { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; padding: 10px 14px; background: var(--card); border-radius: 14px; }
+.paid button { flex: none; }
 #logList, #entryList { margin-top: 16px; }
 .history { list-style: none; margin: 14px 0; padding: 4px 16px; background: var(--card); border-radius: 16px; }
 .history li { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; padding: 10px 0; font-size: 19px; }
@@ -111,7 +118,7 @@ pre { white-space: pre-wrap; background: var(--card); padding: 16px; border-radi
 .table th { background: var(--dark); color: #fff; font-weight: 600; white-space: nowrap; }
 .table .group td { background: var(--orange-soft); font-weight: 700; }
 .table .num { text-align: right; white-space: nowrap; }
-.table .wide { min-width: 200px; }
+.table .wide { min-width: 200px; white-space: pre-line; }
 .table .nowrap { white-space: nowrap; }
 
 /* ---------- pop-up sheet ---------- */

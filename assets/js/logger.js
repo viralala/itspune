@@ -8,6 +8,8 @@
   const statusClass = s => "s-" + String(s).toLowerCase().replace(/\W/g, "");
   const NEW_TITLE = "New Entry";
   const CHECKING_CHARGES = 250; // rupees
+  const PAY_MODES = ["UPI", "Cash", "Bank", "Credit"]; // Credit: nothing received yet, the customer pays later
+  const VERSION = (document.currentScript.src.match(/v=(\d+)/) || [])[1];
 
   const cfg = window.ITS_CONFIG;
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
@@ -80,7 +82,7 @@
   }
 
   /* ---------- Status history ----------
-     Each machine keeps log: [{ status, at, delivery, estimate, note, days }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees, note the diagnosis and days the repair time. Entries saved before this existed have none, so
+     Each machine keeps log: [{ status, at, delivery, estimate, parts, note, days }], oldest first; delivery is the id of the signed receipt, estimate the price told to the customer in rupees, parts its breakup [{ item, amount }], note the diagnosis and days the repair time. Entries saved before this existed have none, so
      their history starts at the entry date; a later status is listed without a date (at: null). */
   function history(e, m) {
     if (m.log && m.log.length) return m.log;
@@ -108,8 +110,33 @@
   }
 
   /* ---------- Receipt ---------- */
-  const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
+  const rupees = n => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0 });
   const lastEstimate = m => (m.log || []).filter(h => h.estimate).pop() || { estimate: "", note: "", days: "" };
+  const breakup = h => (h.parts || []).map(p => `${p.item}: ${rupees(p.amount)}`);
+  const round2 = n => Math.round(n * 100) / 100;
+  // "₹ 1,500" and "Rs. 1500/-" are fine too. "" when nothing is typed, 0 when it is not an amount.
+  function readAmount(raw) {
+    const v = String(raw).replace(/₹|rs\.?|\/-|,|\s/gi, "");
+    return !v ? "" : /^\d{1,8}(\.\d{1,2})?$/.test(v) ? Number(v) : 0;
+  }
+  const linkLines = e => ["Check your repair status any time:", `${cfg.business.site}/track?lot=${e.jobNo}`];
+
+  /* ---------- Payments ----------
+     Kept for the whole job in entries.payments: [{ id, mode, amount, discount, date }]. */
+  const isoDay = iso => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  function account(e) {
+    const list = e.payments || [], add = (rows, key) => round2(rows.reduce((t, r) => t + (Number(r[key]) || 0), 0));
+    const total = add(e.machines.map(lastEstimate), "estimate"), received = add(list, "amount"), discount = add(list, "discount");
+    return { list, total, received, discount, balance: total ? round2(total - discount - received) : null };
+  }
+  const paymentLine = p => [p.mode === "Credit" ? "Credit (to be paid later)" : p.amount ? `${rupees(p.amount)} by ${p.mode}` : "", p.discount ? "Discount " + rupees(p.discount) : "", isoDay(p.date)].filter(Boolean).join(", ");
+  const balanceText = b => b === null ? "" : b > 0 ? "Balance to pay: " + rupees(b) : b < 0 ? "Received above the estimate: " + rupees(-b) : "Fully paid";
+  function paymentFacts(e) {
+    const { list, balance } = account(e);
+    if (!list.length) return "";
+    return `<div class="facts"><div>Payment${e.machines.length > 1 ? " for the whole job" : ""}:</div>${list.map(p => `<div class="plain">${esc(paymentLine(p))}</div>`).join("")}${balance === null ? "" : `<div>${balanceText(balance)}</div>`}</div>`;
+  }
+  const paymentButton = e => `<button type="button" class="outline" data-act="payment" data-id="${e.id}">${(e.payments || []).length ? "Payment Details" : "Add Payment"}</button>`;
   const dayText = n => n + (Number(n) === 1 ? " day" : " days");
   function normalizeNumber(raw) {
     let d = String(raw || "").replace(/\D/g, "");
@@ -128,18 +155,19 @@
       if (m.serial) lines.push("Serial No: " + m.serial);
       lines.push("Problem reported by customer: " + m.problem);
       if (m.accessories && m.accessories.length) lines.push("Accessories given: " + m.accessories.join(", "));
-      const { estimate, note, days } = lastEstimate(m);
+      const est = lastEstimate(m), { estimate, note, days } = est;
       if (note) lines.push("Diagnosis: " + note);
+      if (breakup(est).length) lines.push("Estimate breakup:", ...breakup(est).map(l => "- " + l));
       if (estimate) lines.push("Estimate: " + rupees(estimate));
       if (days) lines.push("Estimated repair time: " + dayText(days));
       lines.push("Status: " + m.status);
     });
-    lines.push("", `Checking/Investigation/Diagnosis Charges: ₹${CHECKING_CHARGES}/-`, "I T Solutions, " + cfg.business.address, "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
+    lines.push("", `Checking/Investigation/Diagnosis Charges: ₹${CHECKING_CHARGES}/-`, "", ...linkLines(e), "", "I T Solutions, " + cfg.business.address, "Phone: 9822331168 | Mon-Sat 10 AM-7 PM", "Thank you!");
     return lines.join("\n");
   }
   function smsText(e) {
     const ms = e.machines.map(m => [m.type, makeModel(m)].filter(Boolean).join(" ")).join(", ");
-    return "I T Solutions: Machine received. Job " + e.jobNo + " (" + ms + "). Checking/Diagnosis charges Rs." + CHECKING_CHARGES + ". Somwar Peth, Pune. Ph 9822331168, Mon-Sat 10-7.";
+    return "I T Solutions: Machine received. Job " + e.jobNo + " (" + ms + "). Checking/Diagnosis charges Rs." + CHECKING_CHARGES + ". Status: " + linkLines(e)[1] + " Address: " + cfg.business.address + ". Ph 9822331168, Mon-Sat 10-7.";
   }
 
   /* ---------- WhatsApp ----------
@@ -421,6 +449,7 @@
         <p>Problem reported by customer: ${esc(m.problem)}</p>
         <div class="facts">
           ${est.note ? `<div>Diagnosis: ${esc(est.note)}</div>` : ""}
+          ${breakup(est).length ? `<div>Estimate breakup:</div>${breakup(est).map(l => `<div class="plain">${esc(l)}</div>`).join("")}` : ""}
           ${est.estimate ? `<div>Estimate: ${rupees(est.estimate)}</div>` : ""}
           ${est.days ? `<div>Estimated repair time: ${dayText(est.days)}</div>` : ""}
           <div>Status: ${esc(m.status)}</div>
@@ -429,13 +458,17 @@
         <div class="legend">Change status</div>
         <div class="set-status">${STATUSES.map(s => `<button type="button" data-act="status" data-id="${e.id}" data-i="${i}" data-s="${s}" aria-pressed="${s === m.status}">${s}</button>`).join("")}</div>
         <button type="button" class="wa" data-act="message" data-id="${e.id}" data-i="${i}">Send Status on WhatsApp</button>
+        ${paymentFacts(e)}
+        ${paymentButton(e)}
         ${editDelete(e)}
       </article>`; }).join("") || '<p class="small">No machines found.</p>';
   }
   // e is the entry as staff saw it: if another device changed it since, nothing is saved.
   async function saveStatus(e, indexes, status, extra) {
-    const machines = e.machines.map((x, n) => indexes.includes(n) ? withStatus(x, history(e, x), status, extra) : x);
-    const rows = check(await sb.from("entries").update({ machines }).eq("id", e.id).eq("updated_at", e.updated_at).select());
+    return saveChange(e, { machines: e.machines.map((x, n) => indexes.includes(n) ? withStatus(x, history(e, x), status, extra) : x) });
+  }
+  async function saveChange(e, change) {
+    const rows = check(await sb.from("entries").update(change).eq("id", e.id).eq("updated_at", e.updated_at).select());
     if (!rows.length) { await refresh(); throw new Error("This entry was changed on another device. Close this, check it and try again."); }
     const saved = fromRow(rows[0]);
     entryList = entryList.map(x => x.id === e.id ? saved : x);
@@ -453,20 +486,21 @@
   function sheetBusy(on) { saving = on; sheet.classList.toggle("is-saving", on); sheet.querySelectorAll("button").forEach(b => { b.disabled = on; }); }
   // WhatsApp shows *text* in bold, but only within one line.
   const bold = text => String(text).split("\n").map(l => l.replace(/\*/g, "").trim()).filter(Boolean).map(l => `*${l}*`).join("\n");
-  // Kept short on purpose: only what the customer needs, with the rest on the status page.
+  // Kept short on purpose. The status link goes only with the inward receipt.
   function statusText(e, ms, status, now) {
     const lines = ["Job No: " + e.jobNo, "Date: " + e.date];
     ms.forEach(m => {
-      const { estimate, note, days } = now || lastEstimate(m);
+      const est = now || lastEstimate(m), { estimate, note, days } = est;
       if (ms.length > 1) lines.push("");
       lines.push("Machine: " + (makeModel(m) || m.type));
       if (m.serial) lines.push("Serial No: " + m.serial);
       if (note) lines.push(bold("Diagnosis: " + note));
+      if (breakup(est).length) lines.push("Estimate breakup:", ...breakup(est).map(l => "- " + l));
       if (estimate || now) lines.push(bold("Estimate: " + (estimate ? rupees(estimate) : "₹____")));
       if (days) lines.push("Estimated repair time: " + dayText(days));
     });
     if (ms.length > 1) lines.push("");
-    lines.push(bold("Status: " + (status === "Estimate Cost" ? "Waiting for your approval" : status)), `Status link: ${cfg.business.site}/track?lot=${e.jobNo}`);
+    lines.push(bold("Status: " + (status === "Estimate Cost" ? "Waiting for your approval" : status)));
     return lines.join("\n");
   }
 
@@ -477,37 +511,53 @@
     if (status === "Delivered") deliverySheet(e, i); else if (status === "Estimate Cost") estimateSheet(e, i); else messageSheet(e, i, status);
   }
   function estimateSheet(e, i) {
-    const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "", days: oldDays = "" } = lastEstimate(m);
+    const m = e.machines[i], current = m.status === "Estimate Cost", { estimate: old, note: oldNote = "", days: oldDays = "", parts: oldParts = [] } = lastEstimate(m);
+    const USUAL = ["Spare parts", "Service charge"]; // offered on a new estimate; left out when no amount is typed
+    const start = oldParts.length ? oldParts : old ? [{ item: "", amount: old }] : USUAL.map(item => ({ item, amount: "" }));
+    const rowHTML = p => `<div class="part"><input class="pItem" aria-label="Item" maxlength="80" autocomplete="off" placeholder="Item, like Fuser unit" value="${esc(p.item)}"><input class="pAmount" aria-label="Amount in rupees" inputmode="decimal" autocomplete="off" placeholder="₹ Amount" value="${esc(p.amount)}"><button type="button" class="ghost smallbtn" data-s-act="removeRow">Remove</button></div>`;
     openSheet(`<h2 id="sheetTitle">Estimate Cost</h2>
       <p><b>${esc(e.name)}</b> · ${esc(e.jobNo)}<br>${esc(machineName(m))}<br>Problem reported by customer: ${esc(m.problem)}</p>
       <label class="strong">Diagnosis<textarea id="estNote" rows="4" maxlength="1000" placeholder="What did you find? Example: Fuser unit is worn out and needs to be replaced">${esc(oldNote)}</textarea></label>
-      <label class="strong">Estimate (₹) *<input id="estPrice" class="price" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(old)}"></label>
+      <div class="legend strong">Estimate breakup *</div>
+      <div id="estRows">${start.map(rowHTML).join("")}</div>
+      <button type="button" class="outline smallbtn" data-s-act="addRow">+ Add Item</button>
+      <p class="price" role="status">Total: <span id="estTotal"></span></p>
       <label class="strong">Estimated days to repair<input id="estDays" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="3" value="${esc(oldDays)}"></label>
       <div id="sheetMsg" class="msg" role="alert"></div>
       <button type="button" class="primary" data-s-act="save">Save Only</button>
       <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
       <details><summary>See or change the message</summary><textarea id="sheetText" rows="11" aria-label="Message to customer"></textarea></details>
       <button type="button" class="ghost" data-s-act="close">Cancel</button>`);
-    // "₹ 1,500" and "Rs. 1500/-" are fine too; 0 means not a price
-    const price = () => { const v = $("estPrice").value.replace(/₹|rs\.?|\/-|,|\s/gi, ""); return /^\d{1,8}(\.\d{1,2})?$/.test(v) ? Number(v) : 0; };
+    const rows = () => [...$("estRows").children].map(row => ({ item: row.querySelector(".pItem").value.trim(), amount: readAmount(row.querySelector(".pAmount").value), row }));
+    const filled = () => rows().filter(r => r.amount);
+    const price = () => round2(filled().reduce((t, r) => t + r.amount, 0));
+    // One amount without a name is just a total, so there is no breakup to show.
+    const parts = () => filled().some(r => r.item) ? filled().map(({ item, amount }) => ({ item: item || "Other", amount })) : [];
+    const state = () => JSON.stringify([rows().map(r => [r.item, r.amount]), $("estNote").value.trim(), $("estDays").value.trim()]);
     const note = () => $("estNote").value.trim();
     const days = () => { const v = $("estDays").value.replace(/days?|\s/gi, ""); return /^\d{1,3}$/.test(v) && Number(v) ? Number(v) : ""; };
     const flat = s => s.replace(/\*/g, "").replace(/\s+/g, " ").trim();
     let written = "";
-    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", { estimate: price(), note: note(), days: days() }); }; // keeps a message staff changed
-    fill(); written = $("sheetText").value;
-    $("estPrice").oninput = $("estNote").oninput = $("estDays").oninput = () => { fill(); clearMsg("sheetMsg"); };
+    const fill = () => { if ($("sheetText").value === written) $("sheetText").value = written = statusText(e, [m], "Estimate Cost", { estimate: price(), parts: parts(), note: note(), days: days() }); }; // keeps a message staff changed
+    const changed = () => { $("estTotal").textContent = rupees(price()); fill(); clearMsg("sheetMsg"); };
+    changed(); written = $("sheetText").value;
+    const opened = state();
+    $("estRows").oninput = $("estNote").oninput = $("estDays").oninput = changed;
+    sheetBtn("addRow").onclick = () => { $("estRows").insertAdjacentHTML("beforeend", rowHTML({ item: "", amount: "" })); $("estRows").lastElementChild.querySelector(".pItem").focus(); };
+    $("estRows").onclick = ev => { const b = ev.target.closest('[data-s-act="removeRow"]'); if (b) { b.closest(".part").remove(); changed(); } };
     const go = async send => {
       if (saving) return;
       const cost = price(), text = $("sheetText").value;
-      if (!cost) { sheetMsg("Please enter the price in numbers, like 1500."); $("estPrice").focus(); return; }
+      const wrong = rows().find(r => r.amount === 0 || (r.amount === "" && r.item && !USUAL.includes(r.item))) || (parts().length && rows().find(r => r.amount && !r.item));
+      if (wrong) { const noName = wrong.amount && !wrong.item; sheetMsg(noName ? "Please enter the item name for " + rupees(wrong.amount) + "." : `Please enter the amount${wrong.item ? " for " + wrong.item : ""} in numbers, like 1500.`); wrong.row.querySelector(noName ? ".pItem" : ".pAmount").focus(); return; }
+      if (!cost) { sheetMsg("Please enter the amount in numbers, like 1500."); $("estRows").querySelector(".pAmount")?.focus(); return; }
       if ($("estDays").value.trim() && !days()) { sheetMsg("Please enter the days in numbers, like 3."); $("estDays").focus(); return; }
       if (send && text !== written && !text.replace(/,/g, "").includes(String(cost))) { sheetMsg(`Your message does not have the price ${rupees(cost)}. Please check it.`); $("sheetText").closest("details").open = true; return; }
       if (send && text !== written && !flat(text).includes(flat(note()))) { sheetMsg("You changed the message, so it does not have the full diagnosis. Please add it there."); $("sheetText").closest("details").open = true; return; }
       const tab = send ? holdTab() : null;
-      if (!current || cost !== old || note() !== oldNote || days() !== oldDays) {
+      if (!current || cost !== old || note() !== oldNote || days() !== oldDays || JSON.stringify(parts()) !== JSON.stringify(oldParts)) {
         sheetBusy(true);
-        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost, note: note(), ...(days() && { days: days() }) }); }
+        try { await saveStatus(e, [i], "Estimate Cost", { estimate: cost, ...(parts().length && { parts: parts() }), note: note(), ...(days() && { days: days() }) }); }
         catch (err) { if (tab) tab.close(); sheetBusy(false); sheetMsg("Estimate not saved: " + err.message); return; }
         sheetBusy(false);
       }
@@ -517,7 +567,7 @@
     };
     sheetBtn("send").onclick = () => go(true);
     sheetBtn("save").onclick = () => go(false);
-    beforeClose = () => (note() === oldNote && $("estDays").value.trim() === String(oldDays)) || confirm("Close without saving? What you typed will be lost.");
+    beforeClose = () => state() === opened || confirm("Close without saving? What you typed will be lost.");
   }
   function messageSheet(e, i, status) {
     const m = e.machines[i], change = status !== m.status;
@@ -544,6 +594,79 @@
     sheetBtn("send").onclick = () => go(true);
     if (change) sheetBtn("save").onclick = () => go(false);
     beforeClose = null;
+  }
+
+  /* ---------- Payment ---------- */
+  const paymentText = e => {
+    const { list, total, balance } = account(e);
+    return ["Job No: " + e.jobNo, "Date: " + e.date, ...(total ? ["Estimate: " + rupees(total)] : []), "Payment:", ...list.map(p => "- " + paymentLine(p)), ...(balance === null ? [] : [bold(balanceText(balance))]), "Thank you!"].join("\n");
+  };
+  function paymentSheet(e) {
+    const now = account(e);
+    let mode = "";
+    openSheet(`<h2 id="sheetTitle" tabindex="-1" autofocus>Payment: ${esc(e.jobNo)}</h2>
+      <p><b>${esc(e.name)}</b><br>${e.machines.map(m => esc(machineName(m))).join("<br>")}</p>
+      <div class="facts"><div>Estimate: ${now.total ? rupees(now.total) : "not added yet"}</div>${now.list.length && now.balance !== null ? `<div>${balanceText(now.balance)}</div>` : ""}</div>
+      ${now.list.map(p => `<div class="paid"><span>${esc(paymentLine(p))}</span><button type="button" class="danger smallbtn" data-remove="${esc(p.id)}">Remove</button></div>`).join("")}
+      ${now.list.length ? '<button type="button" class="wa" data-s-act="resend">Send Payment Details on WhatsApp</button><h3>Add another payment</h3>' : ""}
+      <div class="legend">How was it received? *</div>
+      <div class="accChips" id="payModes">${PAY_MODES.map(x => `<button type="button" class="chip" data-mode="${x}" aria-pressed="false">${x}</button>`).join("")}</div>
+      <p class="small" id="payHint" hidden>Credit means the customer will pay later. When the money comes, add it here as UPI, Cash or Bank.</p>
+      <label id="payAmountBox">Amount received (₹) *<input id="payAmount" class="price" inputmode="decimal" autocomplete="off" placeholder="1500"></label>
+      <label>Discount (₹) <span class="small">if any</span><input id="payDiscount" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      <label><span id="payDateName">Payment date</span> *<input id="payDate" type="date" max="${today()}" value="${today()}"></label>
+      <p class="strong" id="payLeft" role="status"></p>
+      <div id="sheetMsg" class="msg" role="alert"></div>
+      <button type="button" class="primary" data-s-act="save">Save Only</button>
+      <button type="button" class="wa" data-s-act="send">Save &amp; Send on WhatsApp</button>
+      <button type="button" class="ghost" data-s-act="close">Close</button>`);
+    const amount = () => mode === "Credit" ? "" : readAmount($("payAmount").value), discount = () => readAmount($("payDiscount").value);
+    const left = () => { $("payLeft").textContent = now.balance === null ? "" : "After this: " + balanceText(round2(now.balance - (amount() || 0) - (discount() || 0))); clearMsg("sheetMsg"); };
+    left();
+    $("payAmount").oninput = $("payDiscount").oninput = left;
+    $("payModes").onclick = ev => {
+      const b = ev.target.closest("[data-mode]"); if (!b) return;
+      mode = b.dataset.mode;
+      $("payModes").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+      $("payAmountBox").hidden = mode === "Credit"; $("payHint").hidden = mode !== "Credit";
+      $("payDateName").textContent = mode === "Credit" ? "Date" : "Payment date";
+      left();
+    };
+    const store = async payments => {
+      sheetBusy(true);
+      try { return await saveChange(e, { payments }); }
+      catch (err) { sheetMsg("Payment not saved: " + err.message); return null; }
+      finally { sheetBusy(false); }
+    };
+    const go = async send => {
+      if (saving) return;
+      if (!mode) { sheetMsg("Please choose UPI, Cash, Bank or Credit."); return; }
+      if (mode !== "Credit" && !amount()) { sheetMsg("Please enter the amount received in numbers, like 1500."); $("payAmount").focus(); return; }
+      if (discount() === 0 && !/^[₹\s0.]+$/.test($("payDiscount").value)) { sheetMsg("Please enter the discount in numbers, like 100."); $("payDiscount").focus(); return; }
+      const date = $("payDate").value;
+      if (!date || date > today()) { sheetMsg("Please choose the payment date. It cannot be after today."); $("payDate").focus(); return; }
+      const tab = send ? holdTab() : null;
+      const saved = await store([...now.list, { id: crypto.randomUUID(), mode, amount: amount() || 0, discount: discount() || 0, date }]);
+      if (!saved) { if (tab) tab.close(); return; }
+      sheet.close();
+      toast(`✓ ${e.jobNo}: Payment saved`);
+      if (send) openWhatsApp(saved, tab, paymentText(saved));
+    };
+    sheetBtn("send").onclick = () => go(true);
+    sheetBtn("save").onclick = () => go(false);
+    if (sheetBtn("resend")) sheetBtn("resend").onclick = () => openWhatsApp(e, null, paymentText(e));
+    sheet.querySelectorAll("[data-remove]").forEach(b => { b.onclick = async () => {
+      const p = now.list.find(x => x.id === b.dataset.remove);
+      if (saving || !confirm(`Remove this payment?\n\n${paymentLine(p)}`)) return;
+      const saved = await store(now.list.filter(x => x !== p));
+      if (saved) { paymentSheet(saved); toast("Payment removed"); }
+    }; });
+    beforeClose = () => !($("payAmount").value.trim() || $("payDiscount").value.trim()) || confirm("Close without saving? What you typed will be lost.");
+  }
+  function openPayment(id) {
+    const e = findEntry(id); if (!e || saving) return;
+    if (editingId === id) { toast("You are editing " + e.jobNo + ". Save or cancel that first."); return; }
+    paymentSheet(e);
   }
 
   function deliverySheet(e, i) {
@@ -666,12 +789,14 @@
       <div id="sheetMsg" class="msg" role="status"></div>
       <button type="button" class="wa" data-s-act="send">Send Signed Receipt on WhatsApp</button>
       ${canShare(file) ? `<p class="small">Choose WhatsApp, then ${esc(e.name)}.</p><button type="button" class="outline" data-s-act="chat">Send Only a Message to ${esc(e.name)}</button>` : ""}
+      ${fresh ? '<button type="button" class="primary" data-s-act="pay">Add Payment</button>' : ""}
       <button type="button" class="ghost" data-s-act="download">Download Receipt</button>
       <button type="button" class="ghost" data-s-act="close">Close</button>
       <img class="receipt" src="${url}" alt="Signed receipt for ${esc(e.jobNo)}">`);
     sheet.querySelector(".receipt").onload = () => URL.revokeObjectURL(url);
     sheetBtn("send").onclick = () => sendSigned(e, row, file);
     if (sheetBtn("chat")) sheetBtn("chat").onclick = () => openWhatsApp(e, null, deliveredText(e, row));
+    if (fresh) sheetBtn("pay").onclick = () => openPayment(e.id);
     sheetBtn("download").onclick = () => downloadFile(file);
   }
   async function viewSigned(id, deliveryId) {
@@ -718,6 +843,8 @@
           ${m.details ? `<details><summary>Sticker details</summary><pre>${esc(m.details)}</pre></details>` : ""}
           ${m.accessories && m.accessories.length ? `<div class="small">Accessories: ${esc(m.accessories.join(", "))}</div>` : ""}
         </div>`).join("")}
+        ${paymentFacts(e)}
+        ${paymentButton(e)}
         ${sendButtons(e, "Send Again on WhatsApp")}
         ${editDelete(e)}
       </article>`).join("") : '<p class="small">No entries found.</p>';
@@ -730,8 +857,9 @@
     const from = $("rFrom").value, to = $("rTo").value, client = $("rClient").value.trim().toLowerCase(), serial = $("rSerial").value.trim().toLowerCase();
     const status = $("rStatus").value, type = $("rType").value, digits = client.replace(/\D/g, "");
     const rows = entries().flatMap(e => e.machines.map(m => {
-      const { estimate, note, days } = lastEstimate(m);
-      return { job: e.job_no, jobNo: e.jobNo, iso: e.entry_date, date: e.date, client: e.name, mobile: e.mobile, clientKey: last10(e.mobile), type: m.type, makeModel: makeModel(m), make: m.make || "", serial: m.serial || "", problem: m.problem, diagnosis: note || "", estimate: Number(estimate) || 0, days: days || "", status: m.status };
+      const est = lastEstimate(m), { estimate, note, days } = est, paid = account(e);
+      return { job: e.job_no, jobNo: e.jobNo, iso: e.entry_date, date: e.date, client: e.name, mobile: e.mobile, clientKey: last10(e.mobile), type: m.type, makeModel: makeModel(m), make: m.make || "", serial: m.serial || "", problem: m.problem, diagnosis: note || "", estimate: Number(estimate) || 0, days: days || "", status: m.status, breakup: breakup(est).join("\n"),
+        received: paid.received, discount: paid.discount, balance: paid.list.length ? paid.balance : null, payment: [...paid.list.map(paymentLine), paid.list.length ? balanceText(paid.balance) : ""].filter(Boolean).join("\n") };
     })).filter(r => (!from || r.iso >= from) && (!to || r.iso <= to) && (!status || r.status === status) && (!type || r.type === type)
       && (!client || r.client.toLowerCase().includes(client) || (/^[\d\s+-]+$/.test(client) && digits && r.mobile.replace(/\D/g, "").includes(digits)))
       && (!serial || r.serial.toLowerCase().includes(serial)));
@@ -743,9 +871,9 @@
     return window.ITSReports.build(rows, $("rBy").value, filters);
   }
   function renderReport() {
-    const report = currentReport(), { count, jobs, estimate } = report.total, dates = [$("rFrom").value, $("rTo").value];
+    const report = currentReport(), { count, jobs, estimate, received } = report.total, dates = [$("rFrom").value, $("rTo").value];
     $("rRanges").innerHTML = Object.entries(RANGES).map(([name, get]) => `<button type="button" data-range="${name}" aria-pressed="${get().join() === dates.join()}">${name}</button>`).join("");
-    $("rSummary").textContent = count ? `${count} ${count === 1 ? "machine" : "machines"}, ${jobs} ${jobs === 1 ? "job" : "jobs"}. Total estimate ${rupees(estimate)}` : "No machines match these filters.";
+    $("rSummary").textContent = count ? `${count} ${count === 1 ? "machine" : "machines"}, ${jobs} ${jobs === 1 ? "job" : "jobs"}. Total estimate ${rupees(estimate)}. Received ${rupees(received)}` : "No machines match these filters.";
     $("rPdf").disabled = $("rExcel").disabled = !count;
     $("rTable").innerHTML = window.ITSReports.html(report, esc);
   }
@@ -886,6 +1014,7 @@
     else if (btn.dataset.act === "status") setStatus(id, Number(btn.dataset.i), btn.dataset.s);
     else if (btn.dataset.act === "message") { const e = findEntry(id), i = Number(btn.dataset.i); if (e && !saving) { if (e.machines[i].status === "Estimate Cost") setStatus(id, i, "Estimate Cost"); else messageSheet(e, i, e.machines[i].status); } }
     else if (btn.dataset.act === "signed") viewSigned(id, btn.dataset.delivery);
+    else if (btn.dataset.act === "payment") openPayment(id);
     else if (btn.dataset.act === "new") showTab("new");
     else if (btn.dataset.act === "contacts") showTab("contacts");
     else if (btn.dataset.act === "copy") copyReceipt(id);
@@ -906,7 +1035,15 @@
   $("deleteEdit").addEventListener("click", () => deleteEntry(editingId));
   $("importBtn").addEventListener("click", importContacts);
   // Pick up changes made on other devices when coming back to this page.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("appView").hidden) refresh().catch(() => {}); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("appView").hidden) { refresh().catch(() => {}); updateApp().catch(() => {}); } });
+  // A page left open on a phone keeps running the old app, so load the new one when it is published.
+  async function updateApp() {
+    const page = await (await fetch(location.pathname, { cache: "no-store" })).text(), latest = (page.match(/logger\.js\?v=(\d+)/) || [])[1];
+    if (!latest || latest === VERSION) return;
+    const typed = [...$("entryForm").querySelectorAll("input:not([type=file]), textarea")].some(el => el.value.trim()) || machineBoxes().some(b => b.problem.value() || getAcc(b).length);
+    if (saving || readingPhoto || editingId || sheet.open || typed) toast("A new version of this app is ready. Save your work, then refresh the page.");
+    else location.reload();
+  }
 
   /* ---------- Sign in ---------- */
   const show = id => {

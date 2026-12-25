@@ -13,28 +13,38 @@ window.ITSReports = (() => {
     type: { label: "Machine type", key: r => r.type, title: r => r.type, order: (a, b) => byText(a.type, b.type) },
     status: { label: "Status", key: r => r.status, title: r => r.status, order: (a, b) => byText(a.status, b.status) }
   };
-  // width: millimetres in the PDF (277 in all); excel: characters
+  // width: millimetres in the PDF (277 in all); excel: characters. Columns without a width are only in the Excel file.
+  // Payments belong to the whole job, so they are shown and counted on its first machine only (r.first).
   const COLUMNS = [
-    { head: "Job No", get: r => r.jobNo, width: 18, excel: 11, css: "nowrap" },
-    { head: "Date", get: r => r.date, width: 21, excel: 13, css: "nowrap" },
-    { head: "Client", get: r => r.client, width: 32, excel: 26 },
-    { head: "Mobile", get: r => r.mobile, width: 25, excel: 16, css: "nowrap" },
-    { head: "Machine", get: r => [r.type, r.makeModel].filter(Boolean).join(" - "), width: 34, excel: 30 },
-    { head: "Serial No", get: r => r.serial, width: 31, excel: 22 },
-    { head: "Problem reported", get: r => r.problem, width: 32, excel: 34, css: "wide" },
-    { head: "Diagnosis", get: r => r.diagnosis, width: 34, excel: 38, css: "wide" },
-    { head: "Estimate", get: r => r.estimate ? money(r.estimate) : "", width: 19, excel: 13, css: "num" },
-    { head: "Days", get: r => String(r.days), width: 12, excel: 8, css: "num" },
-    { head: "Status", get: r => r.status, width: 19, excel: 15 }
+    { head: "Job No", get: r => r.jobNo, width: 17, excel: 11, css: "nowrap" },
+    { head: "Date", get: r => r.date, width: 19, excel: 13, css: "nowrap" },
+    { head: "Client", get: r => r.client, width: 28, excel: 26 },
+    { head: "Mobile", get: r => r.mobile, width: 23, excel: 16, css: "nowrap" },
+    { head: "Machine", get: r => [r.type, r.makeModel].filter(Boolean).join(" - "), width: 30, excel: 30 },
+    { head: "Serial No", get: r => r.serial, width: 28, excel: 22 },
+    { head: "Problem reported", get: r => r.problem, width: 27, excel: 34, css: "wide" },
+    { head: "Diagnosis", get: r => r.diagnosis, width: 30, excel: 38, css: "wide" },
+    { head: "Estimate breakup", get: r => r.breakup, excel: 28 },
+    { head: "Estimate", get: r => r.estimate ? money(r.estimate) : "", width: 18, excel: 13, css: "num" },
+    { head: "Days", get: r => String(r.days), width: 10, excel: 8, css: "num" },
+    { head: "Status", get: r => r.status, width: 17, excel: 15 },
+    { head: "Payment", get: r => r.first ? r.payment : r.payment && "Same job as above", width: 30, excel: 36, css: "wide" },
+    { head: "Received", excel: 13 },
+    { head: "Discount", excel: 13 },
+    { head: "Balance", excel: 13 }
   ];
-  const money = n => "₹" + Number(n).toLocaleString("en-IN");
-  const sum = rows => ({ count: rows.length, jobs: new Set(rows.map(r => r.job)).size, estimate: rows.reduce((t, r) => t + r.estimate, 0) });
-  const groupText = g => `${g.title}: ${g.total.count} ${g.total.count === 1 ? "machine" : "machines"}${g.total.estimate ? ", estimate " + money(g.total.estimate) : ""}`;
+  const SHOWN = COLUMNS.filter(c => c.width);
+  const money = n => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0 });
+  const add = (rows, key) => Math.round(rows.reduce((t, r) => t + (r[key] || 0), 0) * 100) / 100;
+  const sum = rows => { const first = rows.filter(r => r.first); return { count: rows.length, jobs: new Set(rows.map(r => r.job)).size, estimate: add(rows, "estimate"), received: add(first, "received"), discount: add(first, "discount") }; };
+  const groupText = g => `${g.title}: ${g.total.count} ${g.total.count === 1 ? "machine" : "machines"}${g.total.estimate ? ", estimate " + money(g.total.estimate) : ""}${g.total.received ? ", received " + money(g.total.received) : ""}`;
 
   function build(rows, by, filters) {
     const { key, title, order, label } = GROUPS[by], map = new Map();
     [...rows].sort((a, b) => b.job - a.job).forEach(r => { const k = key(r); if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
-    const groups = [...map.values()].sort((a, b) => order(a[0], b[0])).map(list => ({ title: title(list[0]), rows: list, total: sum(list) }));
+    const groups = [...map.values()].sort((a, b) => order(a[0], b[0])).map(list => ({ title: title(list[0]), rows: list }));
+    const seen = new Set();
+    groups.forEach(g => { g.rows.forEach(r => { r.first = !seen.has(r.job); seen.add(r.job); }); g.total = sum(g.rows); });
     return { label, filters, groups, total: sum(rows) };
   }
 
@@ -44,9 +54,9 @@ window.ITSReports = (() => {
     let left = MAX_SHOWN;
     const body = report.groups.map(g => {
       const rows = g.rows.slice(0, Math.max(0, left)); left -= rows.length;
-      return rows.length ? `<tr class="group"><td colspan="${COLUMNS.length}">${esc(groupText(g))}</td></tr>` + rows.map(r => `<tr>${COLUMNS.map(c => `<td class="${c.css || ""}">${esc(c.get(r))}</td>`).join("")}</tr>`).join("") : "";
+      return rows.length ? `<tr class="group"><td colspan="${SHOWN.length}">${esc(groupText(g))}</td></tr>` + rows.map(r => `<tr>${SHOWN.map(c => `<td class="${c.css || ""}">${esc(c.get(r))}</td>`).join("")}</tr>`).join("") : "";
     }).join("");
-    return `<table><thead><tr>${COLUMNS.map(c => `<th class="${c.css || ""}">${c.head}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`
+    return `<table><thead><tr>${SHOWN.map(c => `<th class="${c.css || ""}">${c.head}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`
       + (report.total.count > MAX_SHOWN ? `<p class="small">Showing the first ${MAX_SHOWN}. The download has all ${report.total.count}.</p>` : "");
   }
 
@@ -106,20 +116,20 @@ window.ITSReports = (() => {
     line(`${report.label}-wise report`, 13, "bold", 5.5);
     line(`${shop.address} | ${shop.phone}`, 9, "normal", 4.5);
     line(report.filters, 9, "normal", 4.5);
-    line(`Machines: ${report.total.count} | Jobs: ${report.total.jobs} | Total estimate: ${money(report.total.estimate)}`, 10, "bold", 5);
+    line(`Machines: ${report.total.count} | Jobs: ${report.total.jobs} | Total estimate: ${money(report.total.estimate)} | Received: ${money(report.total.received)} | Discount: ${money(report.total.discount)}`, 10, "bold", 5);
     const body = report.groups.flatMap(g => [
-      [{ content: latin(groupText(g)), colSpan: COLUMNS.length, styles: { fontStyle: "bold", fillColor: [253, 227, 212] } }],
-      ...g.rows.map(r => COLUMNS.map(c => latin(c.get(r))))
+      [{ content: latin(groupText(g)), colSpan: SHOWN.length, styles: { fontStyle: "bold", fillColor: [253, 227, 212] } }],
+      ...g.rows.map(r => SHOWN.map(c => latin(c.get(r))))
     ]);
     doc.autoTable({
-      startY: y, margin: { left: M, right: M, top: 12, bottom: 14 }, head: [COLUMNS.map(c => c.head)], body, theme: "grid", rowPageBreak: "avoid",
+      startY: y, margin: { left: M, right: M, top: 12, bottom: 14 }, head: [SHOWN.map(c => c.head)], body, theme: "grid", rowPageBreak: "avoid",
       styles: { font: "helvetica", fontSize: 8, cellPadding: PAD, textColor: [28, 29, 27], lineColor: [217, 217, 213], lineWidth: 0.2, overflow: "linebreak", valign: "top" },
       headStyles: { fillColor: [30, 31, 29], textColor: 255 },
-      columnStyles: Object.fromEntries(COLUMNS.map((c, i) => [i, { cellWidth: c.width, halign: c.css === "num" ? "right" : "left" }])),
+      columnStyles: Object.fromEntries(SHOWN.map((c, i) => [i, { cellWidth: c.width, halign: c.css === "num" ? "right" : "left" }])),
       didParseCell({ cell, column, section }) {
         const text = cell.text.join("\n");
         if (section !== "body" || isLatin(text)) return;
-        const wide = cell.colSpan > 1 ? W - M * 2 : COLUMNS[column.index].width;
+        const wide = cell.colSpan > 1 ? W - M * 2 : SHOWN[column.index].width;
         cell.picture = wrapPicture(text, wide - PAD * 2, 8, cell.colSpan > 1 ? 700 : 400);
         cell.text = []; cell.styles.minCellHeight = cell.picture.h + PAD * 2;
       },
@@ -138,7 +148,8 @@ window.ITSReports = (() => {
   async function excel(report, shop) {
     await load("exceljs@4.4.0/dist/exceljs.min.js");
     const book = new window.ExcelJS.Workbook(), dark = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E1F1D" } };
-    const cell = { Date: r => new Date(r.iso + "T00:00:00Z"), Estimate: r => r.estimate || null, Days: r => r.days || null };
+    const cell = { Date: r => new Date(r.iso + "T00:00:00Z"), Estimate: r => r.estimate || null, Days: r => r.days || null,
+      Received: r => r.first && r.payment ? r.received : null, Discount: r => r.first && r.discount || null, Balance: r => r.first ? r.balance : null };
     function sheet(name, columns, rows) {
       const s = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 5 }], pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
       s.columns = columns.map(c => ({ width: c.excel }));
@@ -152,11 +163,11 @@ window.ITSReports = (() => {
       columns.forEach((c, i) => { if (c.format) s.getColumn(i + 1).numFmt = c.format; });
       return s;
     }
-    const format = { Date: "dd-mmm-yyyy", Estimate: '"₹"#,##0' };
+    const format = { Date: "dd-mmm-yyyy", Estimate: '"₹"#,##0', Received: '"₹"#,##0', Discount: '"₹"#,##0', Balance: '"₹"#,##0' };
     sheet("Report", COLUMNS.map(c => ({ ...c, format: format[c.head] })), report.groups.flatMap(g => g.rows.map(r => COLUMNS.map(c => (cell[c.head] || c.get)(r)))));
-    const totals = sheet("Summary", [{ head: report.label, excel: 44 }, { head: "Machines", excel: 12 }, { head: "Jobs", excel: 10 }, { head: "Total estimate", excel: 18, format: '"₹"#,##0' }],
-      report.groups.map(g => [g.title, g.total.count, g.total.jobs, g.total.estimate]));
-    totals.addRow(["Total", report.total.count, report.total.jobs, report.total.estimate]).font = { bold: true };
+    const totals = sheet("Summary", [{ head: report.label, excel: 44 }, { head: "Machines", excel: 12 }, { head: "Jobs", excel: 10 }, { head: "Total estimate", excel: 18, format: '"₹"#,##0' }, { head: "Received", excel: 14, format: '"₹"#,##0' }, { head: "Discount", excel: 14, format: '"₹"#,##0' }],
+      report.groups.map(g => [g.title, g.total.count, g.total.jobs, g.total.estimate, g.total.received, g.total.discount]));
+    totals.addRow(["Total", report.total.count, report.total.jobs, report.total.estimate, report.total.received, report.total.discount]).font = { bold: true };
     const data = await book.xlsx.writeBuffer();
     return new File([data], fileName(report, shop, "xlsx"), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   }
